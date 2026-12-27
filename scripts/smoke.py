@@ -1,0 +1,70 @@
+import pathlib, subprocess, time, re, xml.etree.ElementTree as ET, json
+OUT=pathlib.Path("test-results");OUT.mkdir(exist_ok=True)
+PKG="dev.vertice.assistant"
+ACT=PKG+"/.ConsoleActivity"
+def adb(*args, check=True, timeout=30):
+    p=subprocess.run(["adb",*args],capture_output=True,timeout=timeout)
+    text=(p.stdout+p.stderr).decode("utf-8","replace")
+    if check and p.returncode:raise RuntimeError(text)
+    return text
+def root(name):
+    adb("shell","uiautomator","dump","/sdcard/vertice.xml",check=False)
+    s=adb("shell","cat","/sdcard/vertice.xml",check=False);(OUT/(name+".xml")).write_text(s)
+    return ET.fromstring(s)
+def texts(x):return [n.attrib.get("text","") for n in x.iter("node") if n.attrib.get("text")]
+def tap(n):
+    x1,y1,x2,y2=map(int,re.findall(r"\d+",n.attrib["bounds"]))
+    adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2));time.sleep(.35)
+def click(x,s):
+    for n in x.iter("node"):
+        if n.attrib.get("text")==s:tap(n);return True
+    return False
+def launch():
+    adb("shell","am","start","-W","-n",ACT,timeout=60);time.sleep(1)
+def send(text):
+    x=root("before")
+    n=next(n for n in x.iter("node") if n.attrib.get("class")=="android.widget.EditText")
+    tap(n);adb("shell","input","text",text.replace(" ","%s"));time.sleep(.3)
+    x=root("input")
+    if not click(x,"Enviar"):
+        adb("shell","input","keyevent","4")
+        assert click(root("input-after-back"),"Enviar")
+    time.sleep(.5);return root("sent")
+results={}
+try:
+    adb("shell","wm","size","1080x2400");adb("shell","wm","density","300")
+    adb("shell","pm","grant",PKG,"android.permission.RECORD_AUDIO",check=False)
+    adb("shell","pm","grant",PKG,"android.permission.POST_NOTIFICATIONS",check=False)
+    launch()
+    results["launch"]="VÉRTICE" in texts(root("initial"))
+    results["math"]=any("Resultado: 4" in t for t in texts(send("calcula 2 mas 2")))
+    results["compound"]=any("Batería:" in t and "Ahora son" in t for t in texts(send("Dime la hora y la bateria")))
+    modal=send("guarda nota: prueba local");results["review"]=click(modal,"Ejecutar")
+    time.sleep(.6);results["note"]=any("Nota guardada" in t for t in texts(root("note")))
+    modal=send("guarda nota: no guardar");results["cancel"]=click(modal,"Cancelar")
+    adb("shell","am","force-stop",PKG);launch()
+    results["persistent"]=any("prueba local" in t for t in texts(send("mis notas")))
+    page=send("quiero usar Atlas Prueba");opened=any("Atlas Prueba abierto" in t for t in texts(page))
+    for i in range(4):
+        if opened:break
+        time.sleep(.7);opened=any("Atlas Prueba abierto" in t for t in texts(root("atlas")))
+    results["dynamic_app"]=opened;launch()
+    results["hands_button"]=click(root("before-hands"),"Manos libres")
+    time.sleep(3)
+    active=False
+    for _ in range(8):
+        s=adb("shell","dumpsys","activity","services",PKG,check=False)
+        if "VoiceSession" in s and "isForeground=true" in s:active=True;break
+        time.sleep(1)
+    results["hands_active"]=active
+    adb("shell","input","keyevent","3");time.sleep(2)
+    results["background_service"]="isForeground=true" in adb("shell","dumpsys","activity","services",PKG,check=False)
+    launch();results["stop_button"]=click(root("hands"),"Detener manos libres");time.sleep(1)
+    results["hands_stopped"]="isForeground=true" not in adb("shell","dumpsys","activity","services",PKG,check=False)
+except Exception as exc:
+    results["error"]=repr(exc)
+finally:
+    (OUT/"smoke.json").write_text(json.dumps(results,indent=2,ensure_ascii=False))
+    print(json.dumps(results,indent=2,ensure_ascii=False),flush=True)
+    (OUT/"logcat.txt").write_text(adb("logcat","-d","-t","1500",check=False))
+if not results or "error" in results or not all(results.values()):raise SystemExit(1)

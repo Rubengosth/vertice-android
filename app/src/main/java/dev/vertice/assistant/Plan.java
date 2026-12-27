@@ -1,0 +1,80 @@
+package dev.vertice.assistant;
+
+import org.json.*;
+import java.util.*;
+
+/** The model may propose these typed operations. It is never an execution engine. */
+final class Plan {
+    enum Tool { TIME, BATTERY, CALCULATE, LIST_NOTES, LIST_REMINDERS, OPEN_APP, WRITE_NOTE, REMIND }
+    record Step(Tool tool, String value, long seconds) {
+        Step { if (value == null) value = ""; }
+        boolean mutation() { return tool == Tool.WRITE_NOTE || tool == Tool.REMIND; }
+    }
+    final List<Step> steps;
+    final boolean modelProposed;
+    Plan(List<Step> steps,boolean modelProposed){
+        if(steps.isEmpty()||steps.size()>4)throw new IllegalArgumentException("Número de pasos inválido");
+        int apps=0;
+        for(int i=0;i<steps.size();i++){
+            Step step=steps.get(i);
+            if(!valid(step))throw new IllegalArgumentException("Paso inválido");
+            if(step.tool()==Tool.OPEN_APP&&(++apps>1||i!=steps.size()-1))throw new IllegalArgumentException("Abre una aplicación como último paso");
+        }
+        this.steps=List.copyOf(steps);this.modelProposed=modelProposed;
+    }
+    boolean needsReview(){
+        for(Step s:steps)if(s.mutation()||(modelProposed&&s.tool()==Tool.OPEN_APP))return true;
+        return false;
+    }
+    boolean readOnly(){return steps.stream().allMatch(s->s.tool()!=Tool.OPEN_APP&&!s.mutation());}
+    static boolean valid(Step s){
+        if(s.value().length()>400||s.value().matches("(?s).*[\\p{Cntrl}&&[^\\n\\t]].*"))return false;
+        switch(s.tool()){
+            case TIME:case BATTERY:case LIST_NOTES:case LIST_REMINDERS:return s.value().isEmpty()&&s.seconds()==0;
+            case CALCULATE:return !s.value().isBlank()&&s.seconds()==0&&Arithmetic.compute(s.value())!=null;
+            case OPEN_APP:return !s.value().isBlank()&&s.seconds()==0&&s.value().length()<=80&&!s.value().matches("(?s).*[<>;\\n\\r].*");
+            case WRITE_NOTE:return !s.value().isBlank()&&s.seconds()==0;
+            case REMIND:return !s.value().isBlank()&&s.seconds()>=1&&s.seconds()<=2592000;
+            default:return false;
+        }
+    }
+    /** Strict response shape; unknown keys, unsupported operations, coercions and extra output fail closed. */
+    static Plan parseModel(String reply,Set<Tool> allowed){
+        if(reply==null||reply.length()>2600)return null;
+        try{
+            JSONTokener tokener=new JSONTokener(reply.trim());
+            Object raw=tokener.nextValue();
+            if(!(raw instanceof JSONObject)||tokener.nextClean()!=0)return null;
+            JSONObject obj=(JSONObject)raw;
+            if(obj.length()!=1||!obj.has("steps"))return null;
+            JSONArray arr=obj.getJSONArray("steps");
+            if(arr.length()<1||arr.length()>4)return null;
+            List<Step> steps=new ArrayList<>();
+            for(int i=0;i<arr.length();i++){
+                JSONObject x=arr.getJSONObject(i);
+                if(x.length()!=3||!(x.get("tool") instanceof String)||!(x.get("value") instanceof String))return null;
+                Object number=x.get("seconds");if(!(number instanceof Integer||number instanceof Long))return null;
+                Tool t=Tool.valueOf(x.getString("tool"));
+                if(!allowed.contains(t))return null;
+                steps.add(new Step(t,x.getString("value"),((Number)number).longValue()));
+            }
+            return new Plan(steps,true);
+        }catch(Exception e){return null;}
+    }
+    String description(){
+        List<String> lines=new ArrayList<>();
+        for(Step s:steps){
+            switch(s.tool()){
+                case TIME:lines.add("Consultar fecha y hora");break;
+                case BATTERY:lines.add("Consultar batería");break;
+                case CALCULATE:lines.add("Calcular: "+s.value());break;
+                case LIST_NOTES:lines.add("Consultar notas");break;
+                case LIST_REMINDERS:lines.add("Consultar recordatorios");break;
+                case OPEN_APP:lines.add("Abrir: "+s.value());break;
+                case WRITE_NOTE:lines.add("Guardar nota: "+s.value());break;
+                case REMIND:lines.add("Recordar en "+s.seconds()+" segundos: "+s.value());break;
+            }
+        }
+        return String.join("\n",lines);
+    }
+}

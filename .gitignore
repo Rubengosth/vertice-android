@@ -1,0 +1,8 @@
+.gradle/
+**/build/
+local.properties
+*.apk
+*.jks
+app/src/main/assets/voice-es.zip
+app/src/androidTest/assets/
+*.part
