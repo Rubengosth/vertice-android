@@ -1,0 +1,52 @@
+name: Verify exact VERTICE 0.6.0 APK
+on:
+  push:
+    branches: ['verification/0.6.0']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  exact-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: vertice-apk
+          path: apk
+          run-id: 52057928419
+          github-token: ${{ github.token }}
+      - uses: android-actions/setup-android@v4
+      - name: Android emulator
+        run: |
+          echo '02d6390bd9944c0a97d38d768727fd20e3ac5a83672b0f569761e6fe4eebf3fc  apk/app-debug.apk' | sha256sum -c
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+          sdkmanager --install "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64"
+          echo no | avdmanager create avd --force -n vertice-verify -k "system-images;android-34;google_apis;x86_64"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd vertice-verify -no-window -no-snapshot -no-boot-anim -gpu swiftshader_indirect -no-audio -partition-size 3072 > emulator.log 2>&1 &
+          for i in {1..90}; do
+            if adb devices | grep -qE 'emulator-.*[[:space:]]device$'; then break; fi
+            sleep 2
+          done
+          timeout 15 adb wait-for-device
+          for i in {1..90}; do
+            if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; then break; fi
+            sleep 2
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          adb shell input keyevent 82
+          adb install -r apk/app-debug.apk
+          adb shell pm grant dev.vertice.assistant android.permission.RECORD_AUDIO
+          adb shell pm grant dev.vertice.assistant android.permission.POST_NOTIFICATIONS
+      - name: Actual web search and local model from console
+        run: python3 scripts/probe_exact_apk.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exact-apk-results
+          path: |
+            exact-results/
+            emulator.log
