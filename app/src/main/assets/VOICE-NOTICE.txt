@@ -1,0 +1,12 @@
+VÉRTICE — componentes de voz de terceros
+
+Vosk API — Alpha Cephei Inc. y contribuidores, Apache License 2.0.
+https://github.com/alphacep/vosk-api
+Modelo vosk-model-small-es-0.42, Apache License 2.0.
+https://alphacephei.com/vosk/models.html
+Modelo de voz incluido sin modificar, con SHA-256:
+09b239888f633ef2f0b4e09736e3d9936acfd810bc65d53fad45261762c6511f
+
+La lógica, interfaz y arquitectura de VÉRTICE son propias.
+MediaPipe Tasks GenAI — Apache License 2.0, https://github.com/google-ai-edge/mediapipe
+Los modelos conversacionales opcionales Qwen no se redistribuyen en la APK.

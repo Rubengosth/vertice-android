@@ -37,6 +37,8 @@ try:
     adb("shell","pm","grant",PKG,"android.permission.POST_NOTIFICATIONS",check=False)
     launch()
     results["launch"]="VÉRTICE" in texts(root("initial"))
+    screenshot=subprocess.run(["adb","exec-out","screencap","-p"],capture_output=True,check=True,timeout=15).stdout
+    (OUT/"console.png").write_bytes(screenshot)
     results["math"]=any("Resultado: 4" in t for t in texts(send("calcula 2 mas 2")))
     results["compound"]=any("Batería:" in t and "Ahora son" in t for t in texts(send("Dime la hora y la bateria")))
     modal=send("guarda nota: prueba local");results["review"]=click(modal,"Ejecutar")
