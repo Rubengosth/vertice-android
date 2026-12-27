@@ -108,6 +108,15 @@ jobs:
           mkdir -p test-results
           adb shell am instrument -w dev.vertice.assistant.test/dev.vertice.assistant.ResearchProbe | tee test-results/research.txt
           grep -q 'research_live=true' test-results/research.txt
+      - name: Local language model download and real inference
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          mkdir -p test-results
+          timeout 270 adb shell am instrument -w dev.vertice.assistant.test/dev.vertice.assistant.ModelProbe | tee test-results/model.txt
+          grep -q 'model_download_pass=true' test-results/model.txt
+          grep -q 'model_inference_pass=true' test-results/model.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:

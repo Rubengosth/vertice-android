@@ -20,7 +20,11 @@ public final class VoiceSession extends Service {
     private static volatile VoiceSession active;
     private static volatile Listener listener;
     private static String pendingToken,pendingText;private static long expiry;
-    interface Listener {void heard(String text);void status(String text,boolean active);}
+    record BackgroundReply(String question,String answer){}
+    private static final ArrayDeque<BackgroundReply> replies=new ArrayDeque<>();
+    interface Listener {void heard(String text);void status(String text,boolean active);void backgroundReply(String question,String answer);}
+    static synchronized List<BackgroundReply> takeReplies(){List<BackgroundReply> copy=new ArrayList<>(replies);replies.clear();return copy;}
+    private static synchronized void rememberReply(String q,String answer){while(replies.size()>=5)replies.removeFirst();replies.addLast(new BackgroundReply(q,answer));}
     static void attach(Listener value){listener=value;}
     static void detach(Listener value){if(listener==value)listener=null;}
     static boolean running(){return active!=null&&!active.stopped;}
@@ -144,7 +148,14 @@ public final class VoiceSession extends Service {
         // On the lock screen do not speak private content or perform new file actions.
         if(getSystemService(KeyguardManager.class).isDeviceLocked()&&Router.plan(command)==null)return;
         Listener l=listener;
-        if(l!=null)l.status("Respuesta disponible en memoria",true);
+        if(l!=null)l.backgroundReply(command,result);
+        else{
+            rememberReply(command,result);
+            PendingIntent open=PendingIntent.getActivity(this,4304,new Intent(this,ConsoleActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+            Notification n=new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("VÉRTICE · Respuesta lista")
+                .setContentText("Abre VÉRTICE para ver la respuesta.").setContentIntent(open).setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).build();
+            notifications.notify(4304,n);
+        }
         speaker.speak(result,memory.spoken(),resident);
     }
     private void requestForeground(String command){

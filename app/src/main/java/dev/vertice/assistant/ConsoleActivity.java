@@ -19,12 +19,13 @@ public final class ConsoleActivity extends Activity {
     private MemoryVault memory;private LocalMind mind;private ToolRunner tools;private Speaker speaker;private FolderWorkspace workspace;private KnowledgeVault knowledge;
     private LinearLayout transcript;private ScrollView chat;private EditText input;
     private TextView modelStatus,voiceStatus,batteryStatus,statusLine;private Button mic,hands,send;
-    private Halo halo;private boolean visible,waiting,fromVoice,lowWarned,offeredModel,autoAttempted;private String operation="";private String pendingVoiceMode;
+    private Halo halo;private boolean visible,waiting,fromVoice,lowWarned,offeredModel,autoAttempted,firstResume=true;private String operation="";private String pendingVoiceMode;
     private final Handler main=new Handler(Looper.getMainLooper());
     private final java.util.concurrent.ExecutorService localActions=java.util.concurrent.Executors.newSingleThreadExecutor();
     private final VoiceSession.Listener listener=new VoiceSession.Listener(){
         public void heard(String text){if(visible&&!isFinishing()){fromVoice=true;submit(text);}}
         public void status(String text,boolean active){if(voiceStatus!=null){voiceStatus.setText(text);refreshVoice();}}
+        public void backgroundReply(String q,String a){if(visible&&!isFinishing()){bubble(q,true);bubble(a,false);}}
     };
     private final Runnable pulse=new Runnable(){public void run(){if(!visible)return;refresh();main.postDelayed(this,3000);}};
     private int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
@@ -163,7 +164,7 @@ public final class ConsoleActivity extends Activity {
         }).setNegativeButton("Cerrar",null).show();
     }
     private void pickStudy(){
-        Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"text/*","image/*"});
+        Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"text/*","image/*","application/pdf"});
         try{startActivityForResult(pick,STUDY);}catch(RuntimeException e){announce("No pude abrir el selector de archivos.");}
     }
     private void study(android.net.Uri uri){
@@ -305,6 +306,11 @@ public final class ConsoleActivity extends Activity {
     private void receive(Intent intent){String q=VoiceSession.consume(intent==null?null:intent.getStringExtra(VoiceSession.TOKEN));if(q!=null){fromVoice=true;submit(q);}}
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);receive(intent);}
     @Override protected void onResume(){super.onResume();visible=true;VoiceSession.attach(listener);refresh();main.post(pulse);
+        for(VoiceSession.BackgroundReply result:VoiceSession.takeReplies()){
+            boolean already=firstResume&&memory.history().stream().anyMatch(t->t.user().equals(result.question())&&t.reply().equals(result.answer()));
+            if(!already){bubble(result.question(),true);bubble(result.answer(),false);}
+        }
+        firstResume=false;
         if(!autoAttempted&&memory.voiceWanted()&&!VoiceSession.running()){autoAttempted=true;main.postDelayed(()->{if(visible&&!VoiceSession.running()&&memory.voiceWanted())startVoice(VoiceSession.HANDS_FREE);},350);}}
     @Override protected void onPause(){visible=false;VoiceSession.detach(listener);main.removeCallbacks(pulse);super.onPause();}
     @Override protected void onDestroy(){localActions.shutdown();super.onDestroy();}
