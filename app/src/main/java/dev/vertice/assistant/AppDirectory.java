@@ -29,15 +29,20 @@ final class AppDirectory {
         for(Item item:items)if(Router.normalize(item.label()).replace(" ","").equals(q))out.add(item);
         return out;
     }
+    static List<Item> suggestions(String label,List<Item> items){
+        List<String> candidates=NameMatcher.suggest(label,items.stream().map(Item::label).collect(java.util.stream.Collectors.toList()));
+        List<Item> out=new ArrayList<>();
+        for(String name:candidates)for(Item item:items)if(item.label().equals(name)&&!out.contains(item))out.add(item);
+        return out.subList(0,Math.min(5,out.size()));
+    }
     static boolean userNamed(String utterance,String label){
-        String s=" "+Router.normalize(utterance)+" ";
         String l=Router.normalize(label);
-        return l.length()>=2&&(s.contains(" "+l+" ")||s.replace(" ","").contains(l.replace(" ","")));
+        return l.length()>=2&&NameMatcher.mentioned(utterance,label);
     }
     static boolean launch(Activity activity,Item item){
         // Validate the exact component is still available before launch.
         for(Item current:scan(activity))if(current.component().equals(item.component())){
-            try{activity.startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(current.component()));return true;}
+            try{activity.startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(current.component()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));return true;}
             catch(RuntimeException ignored){return false;}
         }
         return false;

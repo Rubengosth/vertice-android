@@ -24,7 +24,7 @@ final class Router {
     private static final Pattern REMIND=Pattern.compile("(?iu)^(?:recu[eé]rdame|av[ií]same|programa(?: un)? recordatorio|pon(?:me)? (?:un )?recordatorio)\\s+(?:(?:en|dentro de)\\s+)?("+QUANTITY+")\\s+(segundos?|minutos?|horas?|d[ií]as?)\\s*[:,]?\\s+(.+)$");
     private static final Set<String> NEGATIONS=Set.of("no","nunca","sin","ni");
     static Plan plan(String raw){
-        String input=stripWake(raw);
+        String input=stripWake(raw).replaceFirst("(?iu)^[¿¡\\s]*y\\s+(?=la |el |mis |los |las |cu[aá]nt[oa]|qu[eé] )","");
         if(input.isEmpty()||input.length()>600)return null;
         // Explicit sequences; a single invalid step prevents partial execution.
         String[] sequence=input.split("(?iu)\\s+(?:y luego|despu[eé]s|adem[aá]s)\\s+");
@@ -61,6 +61,7 @@ final class Router {
         }
         if(s.matches("(?:(?:dime|muestrame|indicame|consulta|quiero saber) )?(?:la |el )?(?:hora|hora actual|fecha|fecha actual|que hora es|que dia es|que fecha es)"))return step(Plan.Tool.TIME);
         if(s.matches("(?:(?:dime|muestrame|indicame|consulta|quiero saber) )?(?:la |el |mi )?(?:bateria|nivel de (?:la )?bateria|cuanta bateria (?:tengo|queda)|estado de la bateria)"))return step(Plan.Tool.BATTERY);
+        if(s.matches("(?:(?:dime|muestrame|lista|enumera|consulta) )?(?:(?:mis|las) )?(?:apps|aplicaciones|apps instaladas|aplicaciones instaladas|que apps tengo|que aplicaciones tengo|que aplicaciones hay|que apps hay)"))return step(Plan.Tool.LIST_APPS);
         if(s.matches("(?:(?:dime|muestrame|revisa|consulta) )?(?:mis |las )?(?:notas|cuantas notas tengo|que anote)"))return step(Plan.Tool.LIST_NOTES);
         if(s.matches("(?:(?:dime|muestrame|revisa|consulta) )?(?:mis |los )?(?:recordatorios|alertas|pendientes|que tengo pendiente|cuantos recordatorios tengo)"))return step(Plan.Tool.LIST_REMINDERS);
         if(input.matches("(?iu).*(?:[0-9].*[+*/%×÷-]|cu[aá]nto (?:es|da)|calcula|resuelve|\u006d[aá]s|menos|dividido entre).*")&&Arithmetic.compute(input)!=null)
@@ -88,6 +89,7 @@ final class Router {
         if(s.matches(".*\\b(?:calcula|calcular|resuelve)\\b.*"))result.add(Plan.Tool.CALCULATE);
         if(s.matches(".*\\b(?:notas|que anote)\\b.*"))result.add(Plan.Tool.LIST_NOTES);
         if(s.matches(".*\\b(?:pendientes|recordatorios|alertas)\\b.*"))result.add(Plan.Tool.LIST_REMINDERS);
+        if(s.matches(".*\\b(?:apps|aplicaciones)\\b.*"))result.add(Plan.Tool.LIST_APPS);
         if(s.matches(".*\\b(?:abre|abrir|abrirme|abreme|usar|iniciar|llevame|inicia|entra|entrar|acceder|ponme)\\b.*")&&!s.matches(".*\\b(?:no|nunca|sin|ni)\\b.*"))result.add(Plan.Tool.OPEN_APP);
         if(s.matches(".*\\b(?:anota|anotame|apunta|apuntame|guardar nota|guarda nota|toma nota)\\b.*"))result.add(Plan.Tool.WRITE_NOTE);
         if(s.matches(".*\\b(?:recuerdame|avisame|recordatorio|se me olvide|hazme recordar)\\b.*"))result.add(Plan.Tool.REMIND);

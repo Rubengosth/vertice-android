@@ -5,7 +5,7 @@ import java.util.*;
 
 /** The model may propose these typed operations. It is never an execution engine. */
 final class Plan {
-    enum Tool { TIME, BATTERY, CALCULATE, LIST_NOTES, LIST_REMINDERS, OPEN_APP, WRITE_NOTE, REMIND }
+    enum Tool { TIME, BATTERY, CALCULATE, LIST_NOTES, LIST_REMINDERS, LIST_APPS, OPEN_APP, WRITE_NOTE, REMIND }
     record Step(Tool tool, String value, long seconds) {
         Step { if (value == null) value = ""; }
         boolean mutation() { return tool == Tool.WRITE_NOTE || tool == Tool.REMIND; }
@@ -27,10 +27,11 @@ final class Plan {
         return false;
     }
     boolean readOnly(){return steps.stream().allMatch(s->s.tool()!=Tool.OPEN_APP&&!s.mutation());}
+    boolean backgroundSafe(){return steps.stream().allMatch(s->s.tool()==Tool.TIME||s.tool()==Tool.BATTERY||s.tool()==Tool.CALCULATE);}
     static boolean valid(Step s){
         if(s.value().length()>400||s.value().matches("(?s).*[\\p{Cntrl}&&[^\\n\\t]].*"))return false;
         switch(s.tool()){
-            case TIME:case BATTERY:case LIST_NOTES:case LIST_REMINDERS:return s.value().isEmpty()&&s.seconds()==0;
+            case TIME:case BATTERY:case LIST_NOTES:case LIST_REMINDERS:case LIST_APPS:return s.value().isEmpty()&&s.seconds()==0;
             case CALCULATE:return !s.value().isBlank()&&s.seconds()==0&&Arithmetic.compute(s.value())!=null;
             case OPEN_APP:return !s.value().isBlank()&&s.seconds()==0&&s.value().length()<=80&&!s.value().matches("(?s).*[<>;\\n\\r].*");
             case WRITE_NOTE:return !s.value().isBlank()&&s.seconds()==0;
@@ -70,6 +71,7 @@ final class Plan {
                 case CALCULATE:lines.add("Calcular: "+s.value());break;
                 case LIST_NOTES:lines.add("Consultar notas");break;
                 case LIST_REMINDERS:lines.add("Consultar recordatorios");break;
+                case LIST_APPS:lines.add("Consultar aplicaciones disponibles");break;
                 case OPEN_APP:lines.add("Abrir: "+s.value());break;
                 case WRITE_NOTE:lines.add("Guardar nota: "+s.value());break;
                 case REMIND:lines.add("Recordar en "+s.seconds()+" segundos: "+s.value());break;

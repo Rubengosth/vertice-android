@@ -20,7 +20,7 @@ def click(x,s):
         if n.attrib.get("text","").casefold()==s.casefold():tap(n);return True
     return False
 def launch():
-    adb("shell","am","start","-W","-n",ACT,timeout=60);time.sleep(1)
+    adb("shell","am","start","-W","-f","0x14000000","-n",ACT,timeout=60);time.sleep(1)
 def send(text):
     x=root("before")
     n=next(n for n in x.iter("node") if n.attrib.get("class")=="android.widget.EditText")
@@ -51,6 +51,13 @@ try:
         if opened:break
         time.sleep(.7);opened=any("Atlas Prueba abierto" in t for t in texts(root("atlas")))
     results["dynamic_app"]=opened;launch()
+    results["app_inventory"]=any("Atlas Prueba" in t and "aplicaciones disponibles" in t for t in texts(send("que aplicaciones tengo")))
+    results["context_last_app"]=any("La última aplicación que abrí fue Atlas Prueba" in t for t in texts(send("que aplicacion abriste")))
+    results["context_battery"]=any("Batería:" in t for t in texts(send("y la bateria")))
+    modal=send("abre Atls Prueba");results["suggestion"]=click(modal,"Atlas Prueba")
+    results["suggestion_launch"]=any("Atlas Prueba abierto" in t for t in texts(root("suggestion-open")));launch()
+    modal=send("vuelve a abrirla");results["context_reopen"]=click(modal,"Abrir")
+    results["context_reopen_launch"]=any("Atlas Prueba abierto" in t for t in texts(root("reopen-open")));launch()
     results["hands_button"]=click(root("before-hands"),"Manos libres")
     time.sleep(3)
     active=False

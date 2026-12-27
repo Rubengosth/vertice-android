@@ -20,6 +20,8 @@ final class MemoryVault extends SQLiteOpenHelper {
     @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion){throw new IllegalStateException("Migración pendiente");}
     boolean remember(){return options.getBoolean("remember",true);}
     void remember(boolean value){options.edit().putBoolean("remember",value).apply();if(!value)clearTurns();}
+    boolean alerts(){return options.getBoolean("battery_alerts",true);}
+    void alerts(boolean enabled){options.edit().putBoolean("battery_alerts",enabled).apply();}
     boolean spoken(){return options.getBoolean("spoken",true);}
     void spoken(boolean value){options.edit().putBoolean("spoken",value).apply();}
     synchronized long addNote(String text){
@@ -68,7 +70,10 @@ final class MemoryVault extends SQLiteOpenHelper {
         try(Cursor c=getReadableDatabase().rawQuery("SELECT user,reply FROM turns ORDER BY id DESC LIMIT 24",null)){while(c.moveToNext())rows.add(new Turn(c.getString(0),c.getString(1)));}
         Collections.reverse(rows);return rows;
     }
-    synchronized void clearTurns(){getWritableDatabase().delete("turns",null,null);}
+    synchronized void clearTurns(){getWritableDatabase().delete("turns",null,null);options.edit().remove("last_app").apply();}
+    void lastApp(String name){if(remember()&&name!=null&&!name.isBlank())options.edit().putString("last_app",name).apply();}
+    String lastApp(){return remember()?options.getString("last_app",""):"";}
+    String lastReply(){List<Turn> list=history();return list.isEmpty()?"":list.get(list.size()-1).reply();}
     String relevantContext(String question){
         if(!remember())return "";
         StringBuilder b=new StringBuilder();

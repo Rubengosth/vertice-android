@@ -39,12 +39,26 @@ public final class VoiceSession extends Service {
     private volatile boolean stopped,resident,manual,follow;
     private volatile AudioRecord microphone;
     private NotificationManager notifications;private Speaker speaker;
+    private final BroadcastReceiver batteryReceiver=new BroadcastReceiver(){
+        @Override public void onReceive(Context c,Intent intent){
+            if(!resident||stopped||!MemoryVault.get(c).alerts()||!notifications.areNotificationsEnabled())return;
+            if(Intent.ACTION_BATTERY_LOW.equals(intent.getAction())){
+                Notification n=new Notification.Builder(c,CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info)
+                    .setContentTitle("VÉRTICE · Batería baja").setContentText("Conviene conectar el cargador.")
+                    .setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).build();
+                notifications.notify(4303,n);
+            }else if(Intent.ACTION_BATTERY_OKAY.equals(intent.getAction()))notifications.cancel(4303);
+        }
+    };
     static void channel(Context c){
         NotificationChannel ch=new NotificationChannel(CHANNEL,"VÉRTICE · Micrófono",NotificationManager.IMPORTANCE_LOW);
         ch.setDescription("Sesión local activa; puedes detenerla desde la notificación.");
         ch.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);c.getSystemService(NotificationManager.class).createNotificationChannel(ch);
     }
-    @Override public void onCreate(){super.onCreate();notifications=getSystemService(NotificationManager.class);speaker=Speaker.get(this);channel(this);}
+    @Override public void onCreate(){super.onCreate();notifications=getSystemService(NotificationManager.class);speaker=Speaker.get(this);channel(this);
+        IntentFilter filter=new IntentFilter(Intent.ACTION_BATTERY_LOW);filter.addAction(Intent.ACTION_BATTERY_OKAY);
+        registerReceiver(batteryReceiver,filter,Context.RECEIVER_NOT_EXPORTED);
+    }
     @Override public IBinder onBind(Intent i){return null;}
     @Override public int onStartCommand(Intent i,int flags,int id){
         if(i==null||STOP.equals(i.getAction())){stopSelf();return START_NOT_STICKY;}
@@ -80,7 +94,7 @@ public final class VoiceSession extends Service {
     }
     private void background(String command){
         Plan plan=Router.plan(command);
-        if(plan!=null&&plan.readOnly()){
+        if(plan!=null&&plan.backgroundSafe()){
             String result=new ToolRunner(this).execute(plan,command,false);MemoryVault memory=MemoryVault.get(this);memory.record(command,result);
             speaker.speak(result,memory.spoken(),resident);return;
         }
@@ -141,7 +155,7 @@ public final class VoiceSession extends Service {
         }finally{if(command!=null)command.close();microphone=null;if(record!=null){try{record.stop();}catch(RuntimeException ignored){}record.release();}}
     }
     @Override public void onDestroy(){
-        stopped=true;resident=false;if(active==this)active=null;
+        unregisterReceiver(batteryReceiver);stopped=true;resident=false;if(active==this)active=null;
         AudioRecord r=microphone;if(r!=null)try{r.stop();}catch(RuntimeException ignored){}
         worker.shutdownNow();stopForeground(STOP_FOREGROUND_REMOVE);
         Listener l=listener;if(l!=null)l.status("Micrófono apagado",false);

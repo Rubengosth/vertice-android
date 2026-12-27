@@ -1,4 +1,4 @@
-# VÉRTICE — asistente Android local (0.1.1)
+# VÉRTICE — asistente Android local (0.2.0)
 
 Proyecto independiente y original, diseñado para Android 13 o posterior. El objetivo es un asistente personal práctico, con estilo directo y sobrio, voz local y un núcleo extensible, no una copia del personaje ficticio.
 
@@ -10,6 +10,13 @@ Proyecto independiente y original, diseñado para Android 13 o posterior. El obj
 - Motor local opcional Qwen 2.5 0.5B o 1.5B con MediaPipe, descargado una vez con confirmación y hash SHA-256. Se libera después de 90 s sin tareas. No se envían conversaciones ni audio a servidores. Las herramientas básicas están disponibles sin modelo.
 - Memoria SQLite privada de hasta 24 intercambios explícitos, notas y recordatorios. Se puede borrar y desactivar historial. No es una base cifrada por la aplicación. No almacenes secretos.
 - Avisos de recordatorios mediante alarmas inexactas y notificaciones Android, y de batería baja con app visible. Android puede retrasar alarmas; se reschedulan al abrir la app.
+
+## Novedades 0.2.0
+- Contrato único para el modelo: responde, pide aclaración o propone herramientas tipadas a partir del contexto; nunca ejecuta código libremente. Los resultados inválidos no ejecutan cambios.
+- Catálogo dinámico consultable y sugerencias ante nombres mal reconocidos, con selección explícita antes de abrir. «¿Qué aplicaciones tengo?», «¿Qué aplicación abriste?», «Vuelve a abrirla», «¿Y la batería?», «Repite eso».
+- La última apertura solicitada a VÉRTICE se recuerda solo con historial habilitado. No registra el uso general del teléfono.
+- Activación conversacional simplificada con descarga única confirmada; sin claves ni configuraciones manuales. El rendimiento/calidad del modelo todavía necesita validación en hardware ARM real.
+- Alertas de batería con manos libres activo (desactivables), y consultas de voz en segundo plano limitadas a fecha, batería y cálculo para proteger notas y aplicaciones privadas.
 
 ## Compilar
 SDK Android 35, JDK 21, Gradle 8.9:

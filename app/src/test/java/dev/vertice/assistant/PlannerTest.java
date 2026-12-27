@@ -39,4 +39,38 @@ public class PlannerTest {
         assertTrue(Router.wake("[unk] oye vértice"));assertFalse(Router.wake("[unk] vértice"));assertFalse(Router.wake("[unk]"));
         assertEquals("abre Atlas",Router.stripWake("Vértice, abre Atlas"));
     }
+
+    @Test public void catalogSuggestionsNeverBecomeCommands(){
+        assertEquals(List.of("Atlas Prueba"),NameMatcher.suggest("Atls Prueba",List.of("Calendario","Atlas Prueba","Calculadora")));
+        assertTrue(NameMatcher.mentioned("quiero usar atlasprueba ahora","Atlas Prueba"));
+        assertFalse(NameMatcher.mentioned("el atlaspruebas sirve","Atlas Prueba"));
+        assertFalse(NameMatcher.mentioned("abre escaparte","Arte"));
+        assertTrue(NameMatcher.suggest("unrelated",List.of("Atlas Prueba")).isEmpty());
+        Plan p=Router.plan("que aplicaciones tengo");
+        assertNotNull(p);assertEquals(Plan.Tool.LIST_APPS,p.steps.get(0).tool());
+        assertFalse(p.backgroundSafe());
+    }
+    @Test public void contextualFollowupsAndPrivateData(){
+        assertTrue(ConversationBrain.reopen("Vuelve a abrirla"));
+        assertTrue(ConversationBrain.lastAppQuestion("¿Qué aplicación abriste?"));
+        assertTrue(ConversationBrain.repeat("¿Qué dijiste?"));
+        Plan p=Router.plan("¿Y la batería?");
+        assertNotNull(p);assertEquals(Plan.Tool.BATTERY,p.steps.get(0).tool());assertTrue(p.backgroundSafe());
+        assertFalse(Router.plan("mis notas").backgroundSafe());
+        assertFalse(ConversationBrain.tools("No abras Atlas Prueba",List.of("Atlas Prueba")).contains(Plan.Tool.OPEN_APP));
+        assertFalse(ConversationBrain.tools("Abre otra aplicación",List.of()).contains(Plan.Tool.OPEN_APP));
+        assertTrue(ConversationBrain.tools("Me gustaría usar Atlas Prueba",List.of("Atlas Prueba")).contains(Plan.Tool.OPEN_APP));
+    }
+    @Test public void unifiedConversationContract(){
+        Set<Plan.Tool> allowed=Set.of(Plan.Tool.TIME,Plan.Tool.BATTERY);
+        ConversationBrain.Decision answer=ConversationBrain.parse("{\"reply\":\"¿En qué puedo ayudarte?\"}",allowed);
+        assertNotNull(answer);assertNull(answer.plan());assertEquals("¿En qué puedo ayudarte?",answer.reply());
+        ConversationBrain.Decision action=ConversationBrain.parse("```json\n{\"steps\":[{\"tool\":\"TIME\",\"value\":\"\",\"seconds\":0}]}\n```",allowed);
+        assertNotNull(action);assertNotNull(action.plan());assertNull(action.reply());
+        assertNull(ConversationBrain.parse("{\"reply\":\"x\",\"steps\":[]}",allowed));
+        assertNull(ConversationBrain.parse("{\"steps\":[{\"tool\":\"OPEN_APP\",\"value\":\"Atlas Prueba\",\"seconds\":0}]}",allowed));
+        assertNull(ConversationBrain.parse("{\"reply\":\"x\"} trailing",allowed));
+        String prompt=ConversationBrain.prompt("hola","Batería: 70 %","",allowed,List.of());
+        assertTrue(prompt.contains("{\"reply\":\"respuesta o pregunta\"}"));
+    }
 }
