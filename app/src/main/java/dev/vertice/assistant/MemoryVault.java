@@ -20,6 +20,8 @@ final class MemoryVault extends SQLiteOpenHelper {
     @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion){throw new IllegalStateException("Migración pendiente");}
     boolean remember(){return options.getBoolean("remember",true);}
     void remember(boolean value){options.edit().putBoolean("remember",value).apply();if(!value)clearTurns();}
+    boolean voiceWanted(){return options.getBoolean("voice_wanted",true);}
+    void voiceWanted(boolean enabled){options.edit().putBoolean("voice_wanted",enabled).apply();}
     boolean alerts(){return options.getBoolean("battery_alerts",true);}
     void alerts(boolean enabled){options.edit().putBoolean("battery_alerts",enabled).apply();}
     boolean spoken(){return options.getBoolean("spoken",true);}
@@ -74,13 +76,18 @@ final class MemoryVault extends SQLiteOpenHelper {
     void lastApp(String name){if(remember()&&name!=null&&!name.isBlank())options.edit().putString("last_app",name).apply();}
     String lastApp(){return remember()?options.getString("last_app",""):"";}
     String lastReply(){List<Turn> list=history();return list.isEmpty()?"":list.get(list.size()-1).reply();}
-    String relevantContext(String question){
+    String recentContext(){
         if(!remember())return "";
         StringBuilder b=new StringBuilder();
         List<Turn> rows=history();
         for(int i=Math.max(0,rows.size()-2);i<rows.size();i++){
             Turn t=rows.get(i);b.append("Usuario: ").append(bound(t.user(),140)).append("\nVÉRTICE: ").append(bound(t.reply(),180)).append("\n");
         }
+        return b.toString();
+    }
+    String relevantContext(String question){
+        if(!remember())return "";
+        StringBuilder b=new StringBuilder(recentContext());
         Set<String> tokens=new HashSet<>(Arrays.asList(Router.normalize(question).split(" ")));
         int n=0;for(Entry note:notes()){
             boolean relevant=Arrays.stream(Router.normalize(note.text()).split(" ")).anyMatch(x->x.length()>=4&&tokens.contains(x));

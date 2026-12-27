@@ -37,6 +37,10 @@ try:
     adb("shell","pm","grant",PKG,"android.permission.POST_NOTIFICATIONS",check=False)
     launch()
     results["launch"]="VÉRTICE" in texts(root("initial"))
+    for _ in range(10):
+        if "isForeground=true" in adb("shell","dumpsys","activity","services",PKG,check=False):break
+        time.sleep(.8)
+    results["auto_voice"]="isForeground=true" in adb("shell","dumpsys","activity","services",PKG,check=False)
     screenshot=subprocess.run(["adb","exec-out","screencap","-p"],capture_output=True,check=True,timeout=15).stdout
     (OUT/"console.png").write_bytes(screenshot)
     results["math"]=any("Resultado: 4" in t for t in texts(send("calcula 2 mas 2")))
@@ -58,7 +62,13 @@ try:
     results["suggestion_launch"]=any("Atlas Prueba abierto" in t for t in texts(root("suggestion-open")));launch()
     modal=send("vuelve a abrirla");results["context_reopen"]=click(modal,"Abrir")
     results["context_reopen_launch"]=any("Atlas Prueba abierto" in t for t in texts(root("reopen-open")));launch()
-    results["hands_button"]=click(root("before-hands"),"Manos libres")
+    # The initial voice session starts automatically. Create and list a real private directory.
+    results["folder_create"]=any("Carpeta creada: Proyecto Azul" in t for t in texts(send("crea una carpeta con nombre Proyecto Azul")))
+    results["folder_list"]=any("Proyecto Azul" in t and "Espacio privado" in t for t in texts(send("mis carpetas")))
+    modal=send("elimina carpeta Proyecto Azul");results["folder_confirm"]=click(modal,"Ejecutar")
+    results["folder_remove"]=any("Carpeta vacía eliminada" in t for t in texts(root("folder-removed")))
+    if click(root("before-hands"),"Detener manos libres"):time.sleep(1.2)
+    results["hands_button"]=click(root("after-stop"),"Manos libres")
     time.sleep(3)
     active=False
     for _ in range(8):

@@ -15,12 +15,13 @@ import java.util.*;
 
 public final class ConsoleActivity extends Activity {
     private static final int BG=0xff0a111d,CARD=0xff132333,LINE=0xff264353,WHITE=0xffedf7f6,MUTED=0xff9bb6c3,ACCENT=0xff7ceacf,WARM=0xffffce91;
-    private static final int REQUEST_MIC=71,REQUEST_ALERTS=72,IMPORT=73;
-    private MemoryVault memory;private LocalMind mind;private ToolRunner tools;private Speaker speaker;
+    private static final int REQUEST_MIC=71,REQUEST_ALERTS=72,IMPORT=73,WORKSPACE=74,STUDY=75;
+    private MemoryVault memory;private LocalMind mind;private ToolRunner tools;private Speaker speaker;private FolderWorkspace workspace;private KnowledgeVault knowledge;
     private LinearLayout transcript;private ScrollView chat;private EditText input;
     private TextView modelStatus,voiceStatus,batteryStatus,statusLine;private Button mic,hands,send;
-    private Halo halo;private boolean visible,waiting,fromVoice,lowWarned,offeredModel;private String pendingVoiceMode;
+    private Halo halo;private boolean visible,waiting,fromVoice,lowWarned,offeredModel,autoAttempted;private String operation="";private String pendingVoiceMode;
     private final Handler main=new Handler(Looper.getMainLooper());
+    private final java.util.concurrent.ExecutorService localActions=java.util.concurrent.Executors.newSingleThreadExecutor();
     private final VoiceSession.Listener listener=new VoiceSession.Listener(){
         public void heard(String text){if(visible&&!isFinishing()){fromVoice=true;submit(text);}}
         public void status(String text,boolean active){if(voiceStatus!=null){voiceStatus.setText(text);refreshVoice();}}
@@ -41,7 +42,7 @@ public final class ConsoleActivity extends Activity {
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(44),1);p.leftMargin=dp(margin);row.addView(child,p);
     }
     @Override protected void onCreate(Bundle state){
-        super.onCreate(state);memory=MemoryVault.get(this);mind=LocalMind.get(this);tools=new ToolRunner(this);speaker=Speaker.get(this);
+        super.onCreate(state);memory=MemoryVault.get(this);mind=LocalMind.get(this);tools=new ToolRunner(this);speaker=Speaker.get(this);workspace=new FolderWorkspace(this);knowledge=KnowledgeVault.get(this);
         ReminderReceiver.channel(this);VoiceSession.channel(this);
         LinearLayout root=column();root.setPadding(dp(17),dp(12),dp(17),dp(12));root.setBackgroundColor(BG);setContentView(root);
         LinearLayout header=row();
@@ -60,16 +61,16 @@ public final class ConsoleActivity extends Activity {
         LinearLayout voice=row();mic=button("Hablar",true);hands=button("Manos libres",false);
         fill(voice,mic,0);fill(voice,hands,8);add(root,voice,8);
         mic.setOnClickListener(v->{if(VoiceSession.running()&&!VoiceSession.handsFree()){stopService(new Intent(this,VoiceSession.class));return;}startVoice(VoiceSession.SINGLE);});
-        hands.setOnClickListener(v->{if(VoiceSession.handsFree())stopService(new Intent(this,VoiceSession.class));else startVoice(VoiceSession.HANDS_FREE);});
-        LinearLayout shortcut=row();Button overview=button("Resumen",false),vault=button("Memoria",false),mindButton=button("Inteligencia",false);
+        hands.setOnClickListener(v->{if(VoiceSession.handsFree()){memory.voiceWanted(false);stopService(new Intent(this,VoiceSession.class));}else{memory.voiceWanted(true);startVoice(VoiceSession.HANDS_FREE);}});
+        LinearLayout shortcut=row();Button overview=button("Archivos",false),vault=button("Memoria",false),mindButton=button("Inteligencia",false);
         fill(shortcut,overview,0);fill(shortcut,vault,6);fill(shortcut,mindButton,6);add(root,shortcut,7);
-        overview.setOnClickListener(v->submit("Dime la hora y la batería y cuántas notas tengo"));
+        overview.setOnClickListener(v->workspaceMenu());
         vault.setOnClickListener(v->memoryMenu());mindButton.setOnClickListener(v->modelMenu());
         chat=new ScrollView(this);chat.setFillViewport(false);chat.setClipToPadding(false);chat.setPadding(0,dp(8),0,dp(8));
         transcript=column();chat.addView(transcript);
         LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,0,1);cp.topMargin=dp(8);root.addView(chat,cp);
         List<MemoryVault.Turn> saved=memory.history();
-        if(saved.isEmpty())bubble("Sistema listo. Puedes hablarme, abrir aplicaciones por su nombre o gestionar tus recordatorios.",false);
+        if(saved.isEmpty())bubble("Sistema listo. Tras autorizar el micrófono y las notificaciones, di «Oye, Vértice». Puedes crear carpetas, consultar información pública y compartir archivos con tu memoria local.",false);
         else for(MemoryVault.Turn turn:saved){bubble(turn.user(),true);bubble(turn.reply(),false);}
         LinearLayout compose=row();input=new EditText(this);input.setTextColor(WHITE);input.setHintTextColor(MUTED);input.setTextSize(15);input.setHint("¿Qué necesitas?");input.setMinHeight(dp(48));input.setMaxLines(3);
         input.setPadding(dp(13),dp(10),dp(13),dp(10));input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);input.setBackground(shape(CARD,LINE,13));
@@ -79,7 +80,7 @@ public final class ConsoleActivity extends Activity {
         refresh();receive(getIntent());
     }
     private void bubble(String message,boolean user){
-        TextView view=text(message,15,WHITE,false);view.setTextIsSelectable(true);view.setPadding(dp(13),dp(10),dp(13),dp(10));
+        TextView view=text(message,15,WHITE,false);view.setTextIsSelectable(true);if(!user)android.text.util.Linkify.addLinks(view,android.text.util.Linkify.WEB_URLS);view.setPadding(dp(13),dp(10),dp(13),dp(10));
         view.setBackground(shape(user?0xff25474a:CARD,user?0xff365f5d:LINE,14));
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(7);if(user)p.leftMargin=dp(28);else p.rightMargin=dp(12);transcript.addView(view,p);
         while(transcript.getChildCount()>50)transcript.removeViewAt(0);
@@ -87,7 +88,7 @@ public final class ConsoleActivity extends Activity {
     }
     private void reply(String user,String result,boolean remember){
         if(isFinishing()||isDestroyed())return;
-        waiting=false;send.setEnabled(true);bubble(result,false);
+        waiting=false;operation="";send.setEnabled(true);bubble(result,false);
         if(remember)memory.record(user,result);
         boolean follow=fromVoice;fromVoice=false;
         speaker.speak(result,memory.spoken(),follow);refresh();
@@ -97,7 +98,7 @@ public final class ConsoleActivity extends Activity {
         String q=Router.stripWake(raw);
         if(q.isBlank())return;
         if(q.length()>600){announce("Divide la instrucción en partes de hasta 600 caracteres.");return;}
-        if(waiting||mind.busy()){bubble("Estoy procesando otra solicitud. Espera un momento.",false);return;}
+        if(waiting||mind.busy()||PublicResearch.busy()){bubble("Estoy procesando otra solicitud. Espera un momento.",false);return;}
         bubble(q,true);String normalized=Router.normalize(q);
         if(normalized.matches("(?:hola|buenos dias|buenas tardes|buenas noches)")){reply(q,"VÉRTICE operativo. ¿En qué puedo ayudarte?",true);return;}
         if(normalized.matches("(?:estado|estado del sistema|diagnostico|resumen)")){reply(q,tools.ground()+" Motor: "+mind.state()+".",true);return;}
@@ -114,6 +115,12 @@ public final class ConsoleActivity extends Activity {
             Plan again=new Plan(List.of(new Plan.Step(Plan.Tool.OPEN_APP,app,0)),false);
             new AlertDialog.Builder(this).setTitle("¿Volver a abrir "+app+"?").setNegativeButton("Cancelar",(d,w)->reply(q,"Operación cancelada.",false)).setPositiveButton("Abrir",(d,w)->reviewOrRun(q,again)).show();return;
         }
+        String memoryQuery=ExtraCommands.memory(q);
+        if(memoryQuery!=null){reply(q,knowledge.search(memoryQuery),false);return;}
+        String topic=ExtraCommands.research(q);
+        if(topic!=null){research(q,topic);return;}
+        String folder=ExtraCommands.createFolder(q);
+        if(folder!=null&&!FolderRules.valid(folder)){reply(q,"Usa un nombre de carpeta simple, sin rutas ni caracteres especiales.",false);return;}
         Plan plan;
         try{plan=Router.plan(q);}catch(IllegalArgumentException e){plan=null;}
         if(plan!=null){reviewOrRun(q,plan);return;}
@@ -125,7 +132,7 @@ public final class ConsoleActivity extends Activity {
         List<String> names=new ArrayList<>();
         for(AppDirectory.Item a:AppDirectory.scan(this))if(AppDirectory.userNamed(q,a.label())&&!names.contains(a.label()))names.add(a.label());
         Set<Plan.Tool> allowed=ConversationBrain.tools(q,names);
-        String prompt=ConversationBrain.prompt(q,tools.ground(),memory.relevantContext(q),allowed,names);
+        String prompt=ConversationBrain.prompt(q,tools.ground(),memory.relevantContext(q)+knowledge.context(q),allowed,names);
         waiting=true;send.setEnabled(false);refresh();
         if(!mind.infer(prompt,(answer,ok)->runOnUiThread(()->{
             if(isDestroyed()||isFinishing())return;
@@ -137,6 +144,48 @@ public final class ConsoleActivity extends Activity {
             if(!visible){reply(q,"El plan está preparado. Vuelve a solicitarlo con VÉRTICE abierto para revisarlo.",false);return;}
             reviewOrRun(q,decision.plan());
         })))reply(q,"El motor está ocupado.",false);
+    }
+    private void research(String q,String topic){
+        if(!PrivacyRules.publicTopic(topic)){reply(q,"No envié esa consulta. Este buscador está limitado a temas públicos de referencia.",false);return;}
+        waiting=true;operation="BUSCANDO";send.setEnabled(false);bubble("Buscando «"+topic+"» en referencias públicas…",false);refresh();
+        if(fromVoice)speaker.speak("Buscando información en fuentes públicas.",memory.spoken(),false);
+        if(!PublicResearch.start(topic,(answer,ok)->runOnUiThread(()->reply(q,answer,ok))))reply(q,"Ya hay una búsqueda en curso.",false);
+    }
+    private void workspaceMenu(){
+        String[] options={"Ver carpetas","Elegir carpeta de trabajo","Usar espacio privado","Aprender de un archivo o foto"};
+        new AlertDialog.Builder(this).setTitle(workspace.location()).setItems(options,(d,w)->{
+            if(w==0)submit("mis carpetas");
+            else if(w==1){
+                Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION|Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+                try{startActivityForResult(pick,WORKSPACE);}catch(RuntimeException e){announce("No pude abrir el selector de carpetas.");}
+            }else if(w==2){workspace.disconnect();announce("Se usará el espacio privado de VÉRTICE. No se borró ningún archivo.");}
+            else pickStudy();
+        }).setNegativeButton("Cerrar",null).show();
+    }
+    private void pickStudy(){
+        Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"text/*","image/*"});
+        try{startActivityForResult(pick,STUDY);}catch(RuntimeException e){announce("No pude abrir el selector de archivos.");}
+    }
+    private void study(android.net.Uri uri){
+        waiting=true;operation="ANALIZANDO";send.setEnabled(false);bubble("Analizando localmente el archivo seleccionado…",false);refresh();
+        DocumentStudy.importSelected(this,uri,(material,error)->runOnUiThread(()->{
+            if(isFinishing()||isDestroyed())return;
+            waiting=false;operation="";send.setEnabled(true);refresh();
+            if(error!=null){announce(error);return;}
+            new AlertDialog.Builder(this).setTitle("Vista previa · "+material.title()).setMessage(material.body())
+                .setNegativeButton("Descartar",(d,w)->announce("Archivo descartado. No se guardó el contenido."))
+                .setPositiveButton("Guardar en memoria",(d,w)->announce(knowledge.save(material.title(),material.body())?"Material guardado localmente. Puedes preguntar por su contenido.":"No se guardó el contenido por seguridad.")).show();
+        }));
+    }
+    private void knowledgeMenu(){
+        List<KnowledgeVault.Entry> records=knowledge.entries();
+        if(records.isEmpty()){new AlertDialog.Builder(this).setTitle("Material aprendido").setMessage("No tienes documentos o fotos guardados.").setPositiveButton("Compartir archivo",(d,w)->pickStudy()).setNegativeButton("Cerrar",null).show();return;}
+        String[] labels=records.stream().map(KnowledgeVault.Entry::title).toArray(String[]::new);
+        new AlertDialog.Builder(this).setTitle("Material aprendido").setItems(labels,(d,w)->{
+            KnowledgeVault.Entry e=records.get(w);
+            new AlertDialog.Builder(this).setTitle(e.title()).setMessage(e.body()).setPositiveButton("Cerrar",null)
+                .setNegativeButton("Olvidar",(x,y)->{knowledge.delete(e.id());announce("Material eliminado de la memoria local.");}).show();
+        }).setNegativeButton("Cerrar",null).show();
     }
     private void offerModel(){
         new AlertDialog.Builder(this).setTitle("Activar inteligencia conversacional")
@@ -173,6 +222,11 @@ public final class ConsoleActivity extends Activity {
         }else run(q,plan,false);
     }
     private void run(String q,Plan plan,boolean approved){
+        boolean folders=plan.steps.stream().anyMatch(s->s.tool()==Plan.Tool.CREATE_FOLDER||s.tool()==Plan.Tool.LIST_FOLDERS||s.tool()==Plan.Tool.REMOVE_FOLDER);
+        if(folders&&plan.steps.stream().noneMatch(s->s.tool()==Plan.Tool.OPEN_APP)){
+            waiting=true;operation="GESTIONANDO";send.setEnabled(false);refresh();
+            localActions.execute(()->{String result=tools.execute(plan,q,approved);runOnUiThread(()->reply(q,result,true));});return;
+        }
         String result=tools.execute(plan,q,approved);reply(q,result,true);
         if(plan.steps.stream().anyMatch(s->s.tool()==Plan.Tool.REMIND)&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},REQUEST_ALERTS);
@@ -197,7 +251,7 @@ public final class ConsoleActivity extends Activity {
         super.onRequestPermissionsResult(code,permissions,grants);
         if(code==REQUEST_MIC){
             boolean ok=grants.length>0;for(int g:grants)ok&=g==PackageManager.PERMISSION_GRANTED;
-            if(ok&&visible&&pendingVoiceMode!=null)beginVoice(pendingVoiceMode);else announce("Permisos no concedidos. Puedes usar el teclado.");
+            if(ok&&pendingVoiceMode!=null){if(visible)beginVoice(pendingVoiceMode);else autoAttempted=false;}else{memory.voiceWanted(false);announce("Permisos no concedidos. Puedes usar el teclado.");}
         }else if(code==REQUEST_ALERTS){if(grants.length>0&&grants[0]==PackageManager.PERMISSION_GRANTED)for(MemoryVault.Entry e:memory.pending())ReminderReceiver.schedule(this,e.id(),e.due());}
     }
     private void modelMenu(){
@@ -214,11 +268,16 @@ public final class ConsoleActivity extends Activity {
             }
         }).setNegativeButton("Cerrar",null).show();
     }
-    @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==IMPORT&&result==RESULT_OK&&data!=null&&data.getData()!=null)mind.importFile(data.getData(),this::modelResult);}
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);if(result!=RESULT_OK||data==null||data.getData()==null)return;
+        if(request==IMPORT)mind.importFile(data.getData(),this::modelResult);
+        else if(request==WORKSPACE){try{workspace.select(data.getData(),data.getFlags());announce("Carpeta de trabajo autorizada. Las próximas creaciones se realizarán allí.");}catch(RuntimeException e){announce("No se concedió acceso de escritura a la carpeta seleccionada.");}}
+        else if(request==STUDY)study(data.getData());
+    }
     private void modelResult(String s,boolean ok){runOnUiThread(()->{if(!isDestroyed()&&!isFinishing())announce(s);});}
     private void memoryMenu(){
-        new AlertDialog.Builder(this).setTitle("Memoria privada").setItems(new String[]{"Notas","Recordatorios","Borrar conversación"},(d,w)->{
-            if(w==0)entries(false);else if(w==1)entries(true);else new AlertDialog.Builder(this).setTitle("Borrar conversación").setMessage("Se eliminará el contexto guardado; no afecta notas ni recordatorios.")
+        new AlertDialog.Builder(this).setTitle("Memoria privada").setItems(new String[]{"Notas","Recordatorios","Borrar conversación","Aprender de archivo o foto","Material aprendido"},(d,w)->{
+            if(w==0)entries(false);else if(w==1)entries(true);else if(w==3)pickStudy();else if(w==4)knowledgeMenu();else new AlertDialog.Builder(this).setTitle("Borrar conversación").setMessage("Se eliminará el contexto guardado; no afecta notas ni recordatorios.")
                 .setNegativeButton("Cancelar",null).setPositiveButton("Borrar",(x,y)->{memory.clearTurns();transcript.removeAllViews();announce("Contexto eliminado.");}).show();
         }).setNegativeButton("Cerrar",null).show();
     }
@@ -239,14 +298,16 @@ public final class ConsoleActivity extends Activity {
     private void refreshVoice(){if(mic==null)return;mic.setText(VoiceSession.running()&&!VoiceSession.handsFree()?"Detener":"Hablar");hands.setText(VoiceSession.handsFree()?"Detener manos libres":"Manos libres");halo.active=VoiceSession.running();halo.invalidate();}
     private void refresh(){
         if(modelStatus==null)return;modelStatus.setText(mind.state());int v=tools.battery();batteryStatus.setText(v>=0&&v<=100?"Batería "+v+" %":"Batería —");
-        statusLine.setText(waiting?"RAZONANDO":VoiceSession.running()?"VOZ ACTIVA":"LISTO");refreshVoice();
+        statusLine.setText(waiting?(operation.isEmpty()?"RAZONANDO":operation):VoiceSession.running()?"VOZ ACTIVA":"LISTO");refreshVoice();
         if(v>20)lowWarned=false;
         if(memory.alerts()&&v>=0&&v<=15&&!lowWarned&&visible&&!waiting&&!VoiceSession.running()&&!mind.busy()){lowWarned=true;bubble("Aviso: queda "+v+" % de batería.",false);}
     }
     private void receive(Intent intent){String q=VoiceSession.consume(intent==null?null:intent.getStringExtra(VoiceSession.TOKEN));if(q!=null){fromVoice=true;submit(q);}}
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);receive(intent);}
-    @Override protected void onResume(){super.onResume();visible=true;VoiceSession.attach(listener);refresh();main.post(pulse);}
+    @Override protected void onResume(){super.onResume();visible=true;VoiceSession.attach(listener);refresh();main.post(pulse);
+        if(!autoAttempted&&memory.voiceWanted()&&!VoiceSession.running()){autoAttempted=true;main.postDelayed(()->{if(visible&&!VoiceSession.running()&&memory.voiceWanted())startVoice(VoiceSession.HANDS_FREE);},350);}}
     @Override protected void onPause(){visible=false;VoiceSession.detach(listener);main.removeCallbacks(pulse);super.onPause();}
+    @Override protected void onDestroy(){localActions.shutdown();super.onDestroy();}
     private final class Halo extends View{
         private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);boolean active;
         Halo(Context c){super(c);setContentDescription("Estado del motor de voz");}

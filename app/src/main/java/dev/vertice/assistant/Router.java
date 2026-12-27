@@ -12,6 +12,12 @@ final class Router {
         if(s==null)return "";
         return s.strip().replaceFirst("(?iu)^(?:(?:oye|hola)\\s+)?v[eé]rtice(?:[,!:]\\s*|\\s+|$)","").strip();
     }
+    // Full recognizer must confirm the address in pre-roll before executing a one-sentence command.
+    static String afterWake(String text){
+        if(text==null)return null;
+        Matcher m=Pattern.compile("(?iu)^\\s*(?:\\[unk\\]\\s+)?(?:(?:oye|hola)\\s+)?v[eé]rtice(?:[,!:]\\s*|\\s+|$)(.*)$").matcher(text.strip());
+        return m.matches()?m.group(1).strip():null;
+    }
     static boolean wake(String s){
         String normalized=normalize(s);
         // A leading unknown token may be noise. Require the explicit address phrase in that case.
@@ -50,6 +56,11 @@ final class Router {
     private static Plan.Step single(String input){
         String s=normalize(input);
         if(s.isEmpty()||s.matches("^(?:no|nunca|ni|si|como|explica|que significa)\\b.*"))return null;
+        String folder=ExtraCommands.createFolder(input);
+        if(folder!=null)return FolderRules.valid(folder)?new Plan.Step(Plan.Tool.CREATE_FOLDER,folder,0):null;
+        folder=ExtraCommands.removeFolder(input);
+        if(folder!=null)return FolderRules.valid(folder)?new Plan.Step(Plan.Tool.REMOVE_FOLDER,folder,0):null;
+        if(ExtraCommands.listFolders(input))return step(Plan.Tool.LIST_FOLDERS);
         Matcher m=NOTE.matcher(input);
         if(m.matches()&&m.group(1).length()<=400)return new Plan.Step(Plan.Tool.WRITE_NOTE,m.group(1).strip(),0);
         m=REMIND.matcher(input);
@@ -90,10 +101,12 @@ final class Router {
         if(s.matches(".*\\b(?:notas|que anote)\\b.*"))result.add(Plan.Tool.LIST_NOTES);
         if(s.matches(".*\\b(?:pendientes|recordatorios|alertas)\\b.*"))result.add(Plan.Tool.LIST_REMINDERS);
         if(s.matches(".*\\b(?:apps|aplicaciones)\\b.*"))result.add(Plan.Tool.LIST_APPS);
+        if(s.matches(".*\\bcarpetas\\b.*"))result.add(Plan.Tool.LIST_FOLDERS);
+        if(s.matches(".*\\bcarpeta\\b.*")&&s.matches(".*\\b(?:crea|crear|genera|haz|necesito)\\b.*")&&!s.matches(".*\\b(?:no|nunca|sin|ni)\\b.*"))result.add(Plan.Tool.CREATE_FOLDER);
         if(s.matches(".*\\b(?:abre|abrir|abrirme|abreme|usar|iniciar|llevame|inicia|entra|entrar|acceder|ponme)\\b.*")&&!s.matches(".*\\b(?:no|nunca|sin|ni)\\b.*"))result.add(Plan.Tool.OPEN_APP);
         if(s.matches(".*\\b(?:anota|anotame|apunta|apuntame|guardar nota|guarda nota|toma nota)\\b.*"))result.add(Plan.Tool.WRITE_NOTE);
         if(s.matches(".*\\b(?:recuerdame|avisame|recordatorio|se me olvide|hazme recordar)\\b.*"))result.add(Plan.Tool.REMIND);
-        if(!s.matches(".*\\b(?:dime|quiero|necesito|puedes|podrias|muestrame|consulta|indicame|revisa|abre|abrir|inicia|entra|calcula|resuelve|guarda|anota|apunta|recuerdame|avisame|recordatorio|olvide)\\b.*"))return Set.of();
+        if(!s.matches(".*\\b(?:dime|quiero|necesito|puedes|podrias|muestrame|consulta|indicame|revisa|abre|abrir|inicia|entra|calcula|resuelve|guarda|anota|apunta|recuerdame|avisame|recordatorio|olvide|crea|crear|genera|haz|lista)\\b.*"))return Set.of();
         return result;
     }
 }

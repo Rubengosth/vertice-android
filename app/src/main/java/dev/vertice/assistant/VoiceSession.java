@@ -9,7 +9,7 @@ import android.content.pm.ServiceInfo;
 import android.media.*;
 import android.os.*;
 import org.vosk.*;
-import java.util.UUID;
+import java.util.*;
 import java.util.concurrent.*;
 
 /** Explicit visible microphone session: wake grammar outside commands; no audio retention. */
@@ -36,7 +36,8 @@ public final class VoiceSession extends Service {
     private static synchronized boolean expire(String token){if(!token.equals(pendingToken))return false;clearPending();return true;}
     private final Handler main=new Handler(Looper.getMainLooper());
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
-    private volatile boolean stopped,resident,manual,follow;
+    private final ExecutorService actions=Executors.newSingleThreadExecutor();
+    private volatile boolean stopped,resident,manual,follow,responding;
     private volatile AudioRecord microphone;
     private NotificationManager notifications;private Speaker speaker;
     private final BroadcastReceiver batteryReceiver=new BroadcastReceiver(){
@@ -61,7 +62,7 @@ public final class VoiceSession extends Service {
     }
     @Override public IBinder onBind(Intent i){return null;}
     @Override public int onStartCommand(Intent i,int flags,int id){
-        if(i==null||STOP.equals(i.getAction())){stopSelf();return START_NOT_STICKY;}
+        if(i==null||STOP.equals(i.getAction())){if(i!=null)MemoryVault.get(this).voiceWanted(false);stopSelf();return START_NOT_STICKY;}
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED||!notifications.areNotificationsEnabled()||notifications.getNotificationChannel(CHANNEL).getImportance()==NotificationManager.IMPORTANCE_NONE){stopSelf();return START_NOT_STICKY;}
         if(active==this&&!stopped){
             if(SINGLE.equals(i.getAction()))manual=true;else resident=true;
@@ -84,7 +85,7 @@ public final class VoiceSession extends Service {
         String command=Router.stripWake(text);
         if(command.isEmpty())return;
         if(Router.normalize(command).matches("(?:fin|descansa|termina|cancelar)"))return;
-        if(Router.normalize(command).matches("(?:deja de escuchar|deten el microfono|desactiva manos libres)")){stopSelf();return;}
+        if(Router.normalize(command).matches("(?:deja de escuchar|deten el microfono|desactiva manos libres)")){MemoryVault.get(this).voiceWanted(false);stopSelf();return;}
         main.post(()->{
             if(stopped)return;Listener l=listener;
             if(l!=null)l.heard(command);
@@ -93,11 +94,60 @@ public final class VoiceSession extends Service {
         });
     }
     private void background(String command){
+        if(responding||PublicResearch.busy()){speaker.speak("Estoy trabajando en la solicitud anterior.",MemoryVault.get(this).spoken(),false);return;}
+        boolean unlocked=!getSystemService(KeyguardManager.class).isDeviceLocked();
         Plan plan=Router.plan(command);
-        if(plan!=null&&plan.backgroundSafe()){
-            String result=new ToolRunner(this).execute(plan,command,false);MemoryVault memory=MemoryVault.get(this);memory.record(command,result);
-            speaker.speak(result,memory.spoken(),resident);return;
+        if(plan!=null&&plan.backgroundSafe()&&(unlocked||plan.steps.stream().noneMatch(step->step.tool()==Plan.Tool.CREATE_FOLDER))){
+            responding=true;status(plan.steps.stream().anyMatch(step->step.tool()==Plan.Tool.CREATE_FOLDER)?"Creando carpeta…":"Consultando…");
+            actions.execute(()->{
+                String result=new ToolRunner(this).execute(plan,command,false);
+                main.post(()->answerBackground(command,result,true));
+            });return;
         }
+        // The session never reads another app's screen; speaking can continue independently while unlocked.
+        if(unlocked){
+            String topic=ExtraCommands.research(command);
+            if(topic!=null){
+                if(!PrivacyRules.publicTopic(topic)){answerBackground(command,"No envié esa consulta a Internet.",false);return;}
+                responding=true;status("Buscando información pública…");
+                speaker.speak("Buscando información en fuentes públicas.",MemoryVault.get(this).spoken(),false);
+                if(!PublicResearch.start(topic,(answer,ok)->main.post(()->answerBackground(command,answer,ok))))answerBackground(command,"Ya hay una búsqueda en curso.",false);
+                return;
+            }
+            String folder=ExtraCommands.createFolder(command);
+            if(folder!=null&&!FolderRules.valid(folder)){answerBackground(command,"Indica un nombre de carpeta sin rutas.",false);return;}
+            LocalMind mind=LocalMind.get(this);
+            if(plan==null&&mind.ready()&&!mind.busy()&&ExtraCommands.memory(command)==null){
+                responding=true;status("Razonando localmente…");
+                Set<Plan.Tool> allowed=Set.of(Plan.Tool.TIME,Plan.Tool.BATTERY,Plan.Tool.CALCULATE);
+                String prompt=ConversationBrain.prompt(command,new ToolRunner(this).ground(),MemoryVault.get(this).recentContext(),allowed,List.of());
+                if(!mind.infer(prompt,(raw,ok)->main.post(()->{
+                    if(stopped)return;
+                    if(!ok){answerBackground(command,raw,false);return;}
+                    ConversationBrain.Decision d=ConversationBrain.parse(raw,allowed);
+                    if(d==null){answerBackground(command,"No pude interpretar la respuesta. Intenta reformularla.",false);return;}
+                    if(d.plan()!=null){
+                        if(!d.plan().backgroundSafe()){responding=false;requestForeground(command);return;}
+                        answerBackground(command,new ToolRunner(this).execute(d.plan(),command,false),true);
+                    }else answerBackground(command,d.reply(),true);
+                })))answerBackground(command,"El motor local está ocupado.",false);
+                return;
+            }
+        }
+        requestForeground(command);
+    }
+    private void answerBackground(String command,String result,boolean remember){
+        responding=false;if(stopped)return;
+        status("En espera de «VÉRTICE»");
+        MemoryVault memory=MemoryVault.get(this);
+        if(remember)memory.record(command,result);
+        // On the lock screen do not speak private content or perform new file actions.
+        if(getSystemService(KeyguardManager.class).isDeviceLocked()&&Router.plan(command)==null)return;
+        Listener l=listener;
+        if(l!=null)l.status("Respuesta disponible en memoria",true);
+        speaker.speak(result,memory.spoken(),resident);
+    }
+    private void requestForeground(String command){
         String token=queue(command);
         Intent open=new Intent(this,ConsoleActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra(TOKEN,token);
         PendingIntent press=PendingIntent.getActivity(this,4302,open,PendingIntent.FLAG_CANCEL_CURRENT|PendingIntent.FLAG_IMMUTABLE);
@@ -120,31 +170,55 @@ public final class VoiceSession extends Service {
             if(record.getState()!=AudioRecord.STATE_INITIALIZED)throw new IllegalStateException();
             record.startRecording();if(record.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)throw new IllegalStateException();
             status(resident?"En espera de «VÉRTICE»":"Escuchando tu instrucción");
-            short[] buffer=new short[1600];long deadline=0,partialAt=0;boolean wasMuted=false;
+            short[] buffer=new short[1600];WakeBuffer preRoll=new WakeBuffer(24000);long deadline=0,partialAt=0;boolean wasMuted=false,needsPrefix=false;
             while(!stopped){
                 int n=record.read(buffer,0,buffer.length,AudioRecord.READ_BLOCKING);
                 if(n<0){if(stopped)break;throw new IllegalStateException();}
                 if(n==0){SystemClock.sleep(10);continue;}
                 long now=SystemClock.elapsedRealtime();
-                if(speaker.muted()){
-                    if(!wasMuted){wake.reset();if(command!=null){command.close();command=null;}wasMuted=true;}
+                if(responding||speaker.muted()){
+                    if(!wasMuted){wake.reset();preRoll.clear();if(command!=null){command.close();command=null;}wasMuted=true;}
                     continue;
                 }
                 if(wasMuted){wasMuted=false;wake.reset();}
                 if(command==null){
                     boolean start=manual||follow;manual=follow=false;
+                    boolean armed=false,ended=false;
                     if(!start&&resident){
-                        if(wake.acceptWaveForm(buffer,n))start=Router.wake(SpeechAssets.text(wake.getResult(),"text"));
+                        preRoll.add(buffer,n);
+                        if(wake.acceptWaveForm(buffer,n)){start=Router.wake(SpeechAssets.text(wake.getResult(),"text"));ended=start;}
                         else if(now-partialAt>=120){partialAt=now;start=Router.wake(SpeechAssets.text(wake.getPartialResult(),"partial"));}
+                        armed=start&&!ended;
                     }
-                    if(start){wake.reset();command=new Recognizer(model,SpeechAssets.RATE);deadline=now+12000;command.acceptWaveForm(buffer,n);status("Escuchando tu instrucción");}
+                    if(start){
+                        wake.reset();command=new Recognizer(model,SpeechAssets.RATE);deadline=now+12000;needsPrefix=armed;
+                        if(armed){
+                            short[] audio=preRoll.snapshot();
+                            if(command.acceptWaveForm(audio,audio.length)){
+                                String phrase=SpeechAssets.text(command.getResult(),"text"),after=Router.afterWake(phrase);
+                                if(after!=null){
+                                    needsPrefix=false;
+                                    if(!after.isEmpty()){command.close();command=null;preRoll.clear();deliver(after);continue;}
+                                }
+                            }
+                        }else command.acceptWaveForm(buffer,n);
+                        preRoll.clear();status("Escuchando tu instrucción");
+                    }
                     continue;
                 }
                 String words="";
-                if(command.acceptWaveForm(buffer,n))words=Router.stripWake(SpeechAssets.text(command.getResult(),"text"));
-                if(now>=deadline&&words.isEmpty())words=Router.stripWake(SpeechAssets.text(command.getFinalResult(),"text"));
+                if(command.acceptWaveForm(buffer,n)){
+                    String utterance=SpeechAssets.text(command.getResult(),"text");
+                    if(needsPrefix){String after=Router.afterWake(utterance);if(after!=null){needsPrefix=false;words=after;}else if(!utterance.isBlank()){needsPrefix=false;status("Activado. Repite tu instrucción.");}}
+                    else words=Router.stripWake(utterance);
+                }
+                if(now>=deadline&&words.isEmpty()){
+                    String utterance=SpeechAssets.text(command.getFinalResult(),"text");
+                    String after=needsPrefix?Router.afterWake(utterance):Router.stripWake(utterance);
+                    words=after==null?"":after;
+                }
                 if(!words.isEmpty()||now>=deadline){
-                    command.close();command=null;wake.reset();status(resident?"En espera de «VÉRTICE»":"Dictado finalizado");
+                    command.close();command=null;wake.reset();preRoll.clear();status(resident?"En espera de «VÉRTICE»":"Dictado finalizado");
                     if(!words.isEmpty())deliver(words);
                     else if(!resident)main.post(this::stopSelf);
                     if(!resident)break;
@@ -157,7 +231,7 @@ public final class VoiceSession extends Service {
     @Override public void onDestroy(){
         unregisterReceiver(batteryReceiver);stopped=true;resident=false;if(active==this)active=null;
         AudioRecord r=microphone;if(r!=null)try{r.stop();}catch(RuntimeException ignored){}
-        worker.shutdownNow();stopForeground(STOP_FOREGROUND_REMOVE);
+        worker.shutdownNow();actions.shutdownNow();stopForeground(STOP_FOREGROUND_REMOVE);
         Listener l=listener;if(l!=null)l.status("Micrófono apagado",false);
         super.onDestroy();
     }

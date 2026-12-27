@@ -28,6 +28,7 @@ final class Speaker {
     boolean muted(){return SystemClock.elapsedRealtime()<muteUntil||(engine!=null&&engine.isSpeaking());}
     void speak(String text,boolean enabled,boolean continueVoice){
         if(!ready||!enabled||engine==null){if(continueVoice)VoiceSession.followUp();return;}
+        text=text.replaceAll("https?://[^\\s]+","").replace("Fuente: Wikipedia en español","Fuente: Wikipedia");
         String id=UUID.randomUUID().toString();active=id;follow=continueVoice;
         muteUntil=SystemClock.elapsedRealtime()+Math.max(1500,Math.min(90000,text.length()*90L+1000));
         if(engine.speak(text,TextToSpeech.QUEUE_FLUSH,null,id)!=TextToSpeech.SUCCESS){muteUntil=0;if(continueVoice)VoiceSession.followUp();}

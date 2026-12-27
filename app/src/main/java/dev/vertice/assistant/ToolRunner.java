@@ -17,7 +17,7 @@ final class ToolRunner {
     /** Validates all app targets before any changes. Execution remains bounded to registered operations. */
     String execute(Plan plan,String user,boolean approved){
         if(plan.needsReview()&&!approved)return "La operación necesita revisión.";
-        if(!(context instanceof Activity)&&!plan.backgroundSafe())return "Abre VÉRTICE para realizar esta operación.";
+        if(!(context instanceof Activity)&&(!plan.backgroundSafe()||(plan.steps.stream().anyMatch(s->s.tool()==Plan.Tool.CREATE_FOLDER)&&context.getSystemService(android.app.KeyguardManager.class).isDeviceLocked())))return "Abre VÉRTICE para realizar esta operación.";
         Map<Plan.Step,AppDirectory.Item> resolved=new HashMap<>();
         for(Plan.Step s:plan.steps)if(s.tool()==Plan.Tool.OPEN_APP){
             List<AppDirectory.Item> matches=AppDirectory.match(s.value(),AppDirectory.scan(context));
@@ -34,6 +34,9 @@ final class ToolRunner {
                     case BATTERY:int v=battery();result.add(v>=0&&v<=100?"Batería: "+v+" %.":"No puedo consultar la batería.");break;
                     case CALCULATE:String number=Arithmetic.compute(s.value());result.add(number==null?"No pude calcularlo.":"Resultado: "+number+".");break;
                     case LIST_APPS:List<String> apps=AppDirectory.scan(context).stream().map(AppDirectory.Item::label).distinct().collect(java.util.stream.Collectors.toList());result.add(apps.isEmpty()?"No encontré aplicaciones disponibles.":apps.size()+" aplicaciones disponibles:\n"+String.join(" · ",apps.subList(0,Math.min(40,apps.size())))+(apps.size()>40?" …":""));break;
+                    case CREATE_FOLDER:result.add(new FolderWorkspace(context).create(s.value()));break;
+                    case LIST_FOLDERS:result.add(new FolderWorkspace(context).list());break;
+                    case REMOVE_FOLDER:result.add(new FolderWorkspace(context).removePrivateEmpty(s.value()));break;
                     case LIST_NOTES:result.add(summary(memory.notes(),false));break;
                     case LIST_REMINDERS:result.add(summary(memory.pending(),true));break;
                     case WRITE_NOTE:memory.addNote(s.value());result.add("Nota guardada: "+s.value()+".");break;

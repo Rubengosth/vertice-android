@@ -93,8 +93,21 @@ jobs:
           grep -q 'voice_pass=true' test-results/voice.txt
           grep -q 'wake_pass=true' test-results/voice.txt
           grep -q 'silence_pass=true' test-results/voice.txt
+          grep -q 'folder_pass=true' test-results/voice.txt
+          grep -q 'knowledge_pass=true' test-results/voice.txt
+          grep -q 'ocr_pass=true' test-results/voice.txt
       - name: UI tools, dynamic application and microphone
         run: python3 scripts/smoke.py
+      - name: Live public reference query
+        if: always()
+        continue-on-error: true
+        run: |
+          adb shell svc wifi enable
+          adb shell svc data enable
+          sleep 4
+          mkdir -p test-results
+          adb shell am instrument -w dev.vertice.assistant.test/dev.vertice.assistant.ResearchProbe | tee test-results/research.txt
+          grep -q 'research_live=true' test-results/research.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:

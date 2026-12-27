@@ -73,4 +73,31 @@ public class PlannerTest {
         String prompt=ConversationBrain.prompt("hola","Batería: 70 %","",allowed,List.of());
         assertTrue(prompt.contains("{\"reply\":\"respuesta o pregunta\"}"));
     }
+
+    @Test public void scopedFileActionsAndVoiceWake(){
+        Plan create=Router.plan("Vértice, crea una carpeta con nombre Proyecto Azul");
+        assertNotNull(create);assertEquals(Plan.Tool.CREATE_FOLDER,create.steps.get(0).tool());
+        assertEquals("Proyecto Azul",create.steps.get(0).value());assertFalse(create.needsReview());assertTrue(create.backgroundSafe());
+        assertNull(Router.plan("crea carpeta ../privado"));assertNull(Router.plan("crea carpeta /data/secret"));
+        assertFalse(FolderRules.valid(".."));assertFalse(FolderRules.valid("a/b"));
+        Plan remove=Router.plan("elimina carpeta Proyecto Azul");assertNotNull(remove);assertTrue(remove.needsReview());assertFalse(remove.backgroundSafe());
+        assertEquals(Plan.Tool.LIST_FOLDERS,Router.plan("mis carpetas").steps.get(0).tool());
+        assertEquals("crea una carpeta pruebas",Router.afterWake("Oye Vértice crea una carpeta pruebas"));
+        assertEquals("",Router.afterWake("Vértice"));
+        assertNull(Router.afterWake("hablamos sobre vértice crea carpeta pruebas"));
+        WakeBuffer b=new WakeBuffer(4);b.add(new short[]{1,2,3},3);b.add(new short[]{4,5},2);
+        assertArrayEquals(new short[]{2,3,4,5},b.snapshot());b.clear();assertEquals(0,b.snapshot().length);
+    }
+    @Test public void publicResearchAndPrivacy() throws Exception{
+        assertEquals("Cusco",ExtraCommands.research("Dame información de Cusco"));
+        assertEquals("fotosintesis",ExtraCommands.research("busca en internet fotosintesis"));
+        assertEquals("proyecto",ExtraCommands.memory("busca en mi memoria proyecto"));
+        assertNull(ExtraCommands.research("busca en mi memoria proyecto"));
+        assertTrue(PrivacyRules.publicTopic("Cusco"));assertFalse(PrivacyRules.publicTopic("mi contraseña"));assertFalse(PrivacyRules.publicTopic("comprar vape"));
+        assertTrue(PrivacyRules.sensitive("PIN de tarjeta"));
+        String parsed=PublicResearch.parse("{\"query\":{\"pages\":[{\"pageid\":123,\"index\":1,\"title\":\"Cusco\",\"extract\":\"Ciudad en Perú.\"}]}}");
+        assertTrue(parsed.contains("Encontré 1"));assertTrue(parsed.contains("https://es.wikipedia.org/?curid=123"));
+        assertTrue(PublicResearch.parse("{}").contains("No encontré"));
+        assertFalse(PublicResearch.parse("{\"query\":{\"pages\":[{\"pageid\":1,\"title\":\"contraseña\",\"extract\":\"dato privado\"}]}}").contains("curid=1"));
+    }
 }

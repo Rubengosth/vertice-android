@@ -1,4 +1,4 @@
-# VÉRTICE — asistente Android local (0.2.0)
+# VÉRTICE — asistente Android local (0.6.0)
 
 Proyecto independiente y original, diseñado para Android 13 o posterior. El objetivo es un asistente personal práctico, con estilo directo y sobrio, voz local y un núcleo extensible, no una copia del personaje ficticio.
 
@@ -18,6 +18,15 @@ Proyecto independiente y original, diseñado para Android 13 o posterior. El obj
 - Activación conversacional simplificada con descarga única confirmada; sin claves ni configuraciones manuales. El rendimiento/calidad del modelo todavía necesita validación en hardware ARM real.
 - Alertas de batería con manos libres activo (desactivables), y consultas de voz en segundo plano limitadas a fecha, batería y cálculo para proteger notas y aplicaciones privadas.
 
+## Novedades 0.6.0
+- Al abrir VÉRTICE por primera vez solicita los permisos de micrófono y notificaciones de Android. Si se conceden, inicia la espera por «Oye Vértice» automáticamente. Sigue siendo visible en la notificación y se puede detener ahí, por voz o en la consola. Si se detiene expresamente, no vuelve a activarse solo. No arranca el micrófono desde el boot ni elude límites de Android.
+- Reconocimiento de comandos en una frase con pre-roll de audio breve únicamente en RAM; activa el reconocedor completo solo después de la detección de la frase de llamada.
+- «Crea una carpeta con nombre Proyecto Azul» funciona sin modelo de lenguaje, también durante la sesión de voz en segundo plano con el teléfono desbloqueado. Por defecto se crea en el espacio privado **Archivos** de VÉRTICE; para que aparezca en una carpeta pública, elige una carpeta de trabajo en Archivos mediante el selector oficial de Android. Se puede listar y eliminar únicamente carpetas privadas vacías previa confirmación. No se solicita acceso global al almacenamiento.
+- «Dame información de Cusco»: búsqueda pública de referencia mediante Wikipedia en español, fuente visible, progreso y manejo de fallos. Sólo se envía la consulta explícita (no audio, memoria, fotos ni archivos), con filtros conservadores para datos sensibles y temas restringidos. No es un buscador universal ni una fuente de noticias en tiempo real.
+- Desde Memoria o Archivos: selecciona una foto con texto o archivo de texto, analiza en el teléfono (OCR latino ML Kit incluido), revisa el extracto y guárdalo voluntariamente. Las referencias pueden consultarse con «Busca en mi memoria proyecto», se usan como contexto local y permiten olvido individual. No analiza rostros, no inspecciona todo el dispositivo y no conserva posibles credenciales. PDF, vídeos y comprensión visual general aún no soportados.
+- Conversación local en segundo plano, si el modelo está instalado, sin leer pantallas de otras aplicaciones; el estado de bloqueo limita las operaciones y las acciones sensibles requieren consola. El modelo de lenguaje y la voz de salida deben medirse en un teléfono físico.
+- Pruebas: voz offline, activación automática, carpeta privada real, memoria de material seleccionado, OCR sintético, acciones UI, consultas de referencia con prueba en vivo independiente (puede depender de la red).
+
 ## Compilar
 SDK Android 35, JDK 21, Gradle 8.9:
 ```
@@ -27,7 +36,7 @@ gradle testDebugUnitTest assembleDebug assembleDebugAndroidTest --no-daemon
 GitHub Actions genera la APK y ejecuta pruebas sobre reconocimiento offline (audio sintético), gramática de activación, catálogo real de lanzador (aplicación de prueba independiente), persistencia de notas y manos libres en emulador.
 
 ## Límites
-Primera versión experimental. No incluye control universal de aplicaciones, visión continua, acceso remoto ni Windows. El modelo de lenguaje puede equivocarse y sus propuestas no tienen ejecución arbitraria. El consumo, latencia, voz local, descarga del LLM y uso con pantalla bloqueada deben probarse en el teléfono real antes de considerar estable.
+Primera versión experimental. No incluye control universal de aplicaciones, vigilancia de pantalla, visión general, borrado externo, acceso remoto ni Windows. El modelo de lenguaje puede equivocarse y sus propuestas no tienen ejecución arbitraria. El consumo, latencia, voz local, descarga del LLM y uso con pantalla bloqueada deben probarse en el teléfono real antes de considerar estable.
 
 ## Dependencias y atribución
 - Vosk API y modelo pequeño español (Apache 2.0): https://alphacephei.com/vosk/models.html y https://github.com/alphacep/vosk-api
