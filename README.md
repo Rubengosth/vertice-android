@@ -1,4 +1,4 @@
-# VÉRTICE — asistente Android local (0.1.0)
+# VÉRTICE — asistente Android local (0.1.1)
 
 Proyecto independiente y original, diseñado para Android 13 o posterior. El objetivo es un asistente personal práctico, con estilo directo y sobrio, voz local y un núcleo extensible, no una copia del personaje ficticio.
 
@@ -27,3 +27,5 @@ Primera versión experimental. No incluye control universal de aplicaciones, vis
 - Android MediaPipe Tasks GenAI: https://github.com/google-ai-edge/mediapipe
 - Qwen 2.5 variantes 0.5B/1.5B, modelos compatibles de LiteRT Community: https://huggingface.co/litert-community
 - Pesos de voz se descargan durante compilación; los pesos de conversación no se incluyen en la APK.
+
+La revisión 0.1.1 tolera ruido inicial únicamente cuando se reconoce una frase explícita «oye VÉRTICE» o «hola VÉRTICE», no ante un nombre aislado precedido de ruido.

@@ -6,8 +6,8 @@ android {
         applicationId = "dev.vertice.assistant"
         minSdk = 33
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
         testInstrumentationRunner = "dev.vertice.assistant.VoiceProbe"
     }
     compileOptions {

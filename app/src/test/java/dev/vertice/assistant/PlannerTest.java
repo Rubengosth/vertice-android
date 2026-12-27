@@ -36,6 +36,7 @@ public class PlannerTest {
         assertEquals("9",Arithmetic.compute("(2+1)*3"));
         assertNull(Arithmetic.compute("1/0"));assertNull(Arithmetic.compute("3**3"));
         assertTrue(Router.wake("Oye VÉRTICE"));assertFalse(Router.wake("hablamos de vértice"));
+        assertTrue(Router.wake("[unk] oye vértice"));assertFalse(Router.wake("[unk] vértice"));assertFalse(Router.wake("[unk]"));
         assertEquals("abre Atlas",Router.stripWake("Vértice, abre Atlas"));
     }
 }

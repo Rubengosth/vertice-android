@@ -12,7 +12,12 @@ final class Router {
         if(s==null)return "";
         return s.strip().replaceFirst("(?iu)^(?:(?:oye|hola)\\s+)?v[eé]rtice(?:[,!:]\\s*|\\s+|$)","").strip();
     }
-    static boolean wake(String s){return normalize(s).matches("(?:(?:oye|hola) )?vertice");}
+    static boolean wake(String s){
+        String normalized=normalize(s);
+        // A leading unknown token may be noise. Require the explicit address phrase in that case.
+        // Never accept unknown + bare name or a general sentence.
+        return normalized.matches("vertice(?: unk)?|(?:unk )?(?:oye|hola) vertice(?: unk)?");
+    }
     private static final Pattern OPEN=Pattern.compile("^(?:(?:por favor|porfa) )?(?:(?:quiero|necesito|puedes|podrias|me gustaria|ayudame a|me puedes) )?(?:abre(?:me)?|abrir(?:me)?|inicia|iniciar|entra(?:r)? (?:a|en)|lleva(?:me)? a|usar|usa|accede(?:r)? a|utilizar|ponme|me abres) (.+)$");
     private static final Pattern NOTE=Pattern.compile("(?iu)^(?:guarda(?:me)? (?:una )?nota|anota(?:me)?|apunta(?:me)?|toma nota(?: de)?|recuerda que)\\s*:?\\s+(.+)$");
     private static final String QUANTITY="(?:[0-9]{1,5}|un[o]?|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|quince|veinte|treinta)";

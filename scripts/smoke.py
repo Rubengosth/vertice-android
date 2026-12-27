@@ -17,7 +17,7 @@ def tap(n):
     adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2));time.sleep(.35)
 def click(x,s):
     for n in x.iter("node"):
-        if n.attrib.get("text")==s:tap(n);return True
+        if n.attrib.get("text","").casefold()==s.casefold():tap(n);return True
     return False
 def launch():
     adb("shell","am","start","-W","-n",ACT,timeout=60);time.sleep(1)
