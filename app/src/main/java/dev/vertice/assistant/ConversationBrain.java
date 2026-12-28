@@ -18,6 +18,7 @@ final class ConversationBrain {
         out.addAll(List.of(Plan.Tool.TIME,Plan.Tool.BATTERY,Plan.Tool.CALCULATE));
         out.remove(Plan.Tool.OPEN_APP);
         out.remove(Plan.Tool.SEARCH_YOUTUBE);
+        if(HybridPlanner.modelIntent(q))out.add(Plan.Tool.PUBLIC_RESEARCH);
         return out;
     }
     static String prompt(String q,String ground,String context,Set<Plan.Tool> allowed,List<String> mentioned){
@@ -30,7 +31,7 @@ final class ConversationBrain {
             "Responde SOLO JSON: {\"reply\":\"respuesta o pregunta\"} o {\"steps\":[{\"tool\":\"TIME\",\"value\":\"\",\"seconds\":0}]}. "+
             "Herramientas permitidas: "+tools+". Úsalas solo ante una solicitud explícita, máximo 4 pasos. "+
             "TIME,BATTERY,LIST_NOTES,LIST_REMINDERS,LIST_APPS,LIST_FOLDERS: value vacío, seconds 0. "+
-            "CALCULATE: expresión. WRITE_NOTE: texto literal. CREATE_FOLDER: nombre simple. REMIND: texto y plazo en segundos. "+
+            "PUBLIC_RESEARCH: tema público literal de la solicitud, seconds 0; nunca uses datos de la memoria ni detalles privados como tema. CALCULATE: expresión. WRITE_NOTE: texto literal. CREATE_FOLDER: nombre simple. REMIND: texto y plazo en segundos. "+
             "Estado real: "+ground+"\nMemoria y conversación: "+(context.length()>1150?context.substring(0,1150):context)+"\nPetición: "+JSONObject.quote(q);
     }
     static Decision parse(String response,Set<Plan.Tool> allowed){

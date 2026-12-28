@@ -19,6 +19,7 @@ final class ToolRunner {
     String execute(Plan plan,String user,boolean approved){return executeDetailed(plan,user,approved).text();}
     private static Result message(String text){return new Result(text,false,"");}
     Result executeDetailed(Plan plan,String user,boolean approved){
+        if(plan.online())return message("Esta tarea necesita el agente híbrido.");
         if(plan.needsReview()&&!approved)return message("La operación necesita revisión.");
         if(!(context instanceof Activity)&&(!plan.backgroundSafe()||(plan.steps.stream().anyMatch(s->s.tool()==Plan.Tool.CREATE_FOLDER)&&context.getSystemService(android.app.KeyguardManager.class).isDeviceLocked())))return message("Abre VÉRTICE para realizar esta operación.");
         Map<Plan.Step,AppDirectory.Item> resolved=new HashMap<>();

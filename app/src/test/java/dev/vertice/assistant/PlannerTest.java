@@ -140,4 +140,27 @@ public class PlannerTest {
         assertTrue(PublicResearch.parse("{}").contains("No encontré"));
         assertFalse(PublicResearch.parse("{\"query\":{\"pages\":[{\"pageid\":1,\"title\":\"contraseña\",\"extract\":\"dato privado\"}]}}").contains("curid=1"));
     }
+
+    @Test public void hybridAgentPlanningAndVerification() throws Exception {
+        HybridPlanner.Decision d=HybridPlanner.decide("Vértice investiga la fotosíntesis y guarda un resumen en una nota","");
+        assertNotNull(d);assertNotNull(d.plan());assertTrue(d.plan().online());assertTrue(d.plan().needsReview());
+        assertEquals(Plan.Tool.PUBLIC_RESEARCH,d.plan().steps.get(0).tool());
+        assertEquals("la fotosíntesis",d.plan().steps.get(0).value());
+        assertEquals(Plan.Tool.SAVE_RESEARCH_NOTE,d.plan().steps.get(1).tool());
+        Plan read=HybridPlanner.decide("Busca información de Cusco y dime la batería","").plan();
+        assertNotNull(read);assertEquals(Plan.Tool.BATTERY,read.steps.get(1).tool());assertFalse(read.needsReview());
+        assertEquals("Cusco",HybridPlanner.decide("Busca más sobre eso","Cusco").plan().steps.get(0).value());
+        assertNull(HybridPlanner.decide("Busca más sobre eso","").plan());
+        assertNull(HybridPlanner.decide("Busca mi dirección","").plan());
+        assertNull(HybridPlanner.decide("Busca información de Cusco y luego elimina archivos","").plan());
+        assertNull(HybridPlanner.decide("Abre YouTube y busca astronomía",""));
+        assertTrue(HybridPlanner.safeTopic("energía solar y eólica"));
+        assertFalse(HybridPlanner.safeTopic("mi proyecto privado"));assertFalse(HybridPlanner.safeTopic("hola@example.com"));
+        assertFalse(PublicResearch.parseOutcome("{}").success());
+        assertTrue(PublicResearch.parseOutcome("{\"query\":{\"pages\":[{\"pageid\":123,\"title\":\"Cusco\",\"extract\":\"Ciudad peruana.\"}]}}").success());
+        String q="Podrías investigar Cusco en Wikipedia";
+        Plan model=Plan.parseModel("{\"steps\":[{\"tool\":\"PUBLIC_RESEARCH\",\"value\":\"Cusco\",\"seconds\":0}]}",Set.of(Plan.Tool.PUBLIC_RESEARCH));
+        assertNotNull(model);assertTrue(HybridPlanner.authorized(model,q));assertFalse(HybridPlanner.authorized(model,"Podrías investigar Lima en Wikipedia"));
+        assertNull(Plan.parseModel("{\"steps\":[{\"tool\":\"PUBLIC_RESEARCH\",\"value\":\"Cusco\",\"seconds\":0},{\"tool\":\"SAVE_RESEARCH_NOTE\",\"value\":\"\",\"seconds\":0}]}",Set.of(Plan.Tool.PUBLIC_RESEARCH,Plan.Tool.SAVE_RESEARCH_NOTE)));
+    }
 }

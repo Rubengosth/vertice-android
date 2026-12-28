@@ -118,8 +118,10 @@ final class MemoryVault extends SQLiteOpenHelper {
         try(Cursor c=getReadableDatabase().rawQuery("SELECT user,reply FROM turns ORDER BY id DESC LIMIT 48",null)){while(c.moveToNext())rows.add(new Turn(c.getString(0),c.getString(1)));}
         Collections.reverse(rows);return rows;
     }
-    synchronized void clearTurns(){getWritableDatabase().delete("turns",null,null);options.edit().remove("last_app").remove(FACTS).remove(ALIASES).apply();}
+    synchronized void clearTurns(){getWritableDatabase().delete("turns",null,null);options.edit().remove("last_app").remove("last_public_topic").remove(FACTS).remove(ALIASES).apply();}
     void lastApp(String name){if(remember()&&name!=null&&!name.isBlank())options.edit().putString("last_app",name).apply();}
+    void lastPublicTopic(String topic){if(remember()&&HybridPlanner.safeTopic(topic))options.edit().putString("last_public_topic",topic).apply();}
+    String lastPublicTopic(){return remember()?options.getString("last_public_topic",""):"";}
     String lastApp(){return remember()?options.getString("last_app",""):"";}
     String lastReply(){List<Turn> list=history();return list.isEmpty()?"":list.get(list.size()-1).reply();}
     String recentContext(){return relevantContext("");}

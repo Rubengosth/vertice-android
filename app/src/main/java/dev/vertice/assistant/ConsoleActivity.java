@@ -130,7 +130,7 @@ public final class ConsoleActivity extends Activity {
         }else pendingAppName=null;
         if(normalized.matches("(?:hola|buenos dias|buenas tardes|buenas noches)")){reply(q,"¿En qué puedo ayudarte?",true);return;}
         if(normalized.matches("(?:estado|estado del sistema|diagnostico|resumen)")){reply(q,tools.ground()+" Motor: "+mind.state()+".",true);return;}
-        if(normalized.matches("(?:que puedes hacer|ayuda|capacidades)")){reply(q,"Puedo abrir aplicaciones disponibles por nombre, verificar cálculos, consultar fecha y batería, gestionar notas y recordatorios y combinar tareas. Puedo listar aplicaciones, recordar la última que abrí y resolver nombres parecidos con tu elección. Activa el modelo local para conversación natural.",true);return;}
+        if(normalized.matches("(?:que puedes hacer|ayuda|capacidades)")){reply(q,"Puedo conversar sin conexión, abrir aplicaciones por nombre, verificar cálculos, consultar fecha y batería, gestionar notas y recordatorios, consultar Wikipedia y combinar pasos. Por ejemplo: investiga la fotosíntesis y guarda un resumen en una nota. Puedo listar aplicaciones, recordar la última que abrí y resolver nombres parecidos con tu elección. Activa el modelo local para conversación natural.",true);return;}
         if(ConversationBrain.repeat(q)){
             String last=memory.lastReply();reply(q,last.isBlank()?"Todavía no tengo una respuesta anterior guardada.":last,true);return;
         }
@@ -147,13 +147,17 @@ public final class ConsoleActivity extends Activity {
         if(memoryQuery!=null){reply(q,knowledge.search(memoryQuery),false);return;}
         String folder=ExtraCommands.createFolder(q);
         if(folder!=null&&!FolderRules.valid(folder)){reply(q,"Usa un nombre de carpeta simple, sin rutas ni caracteres especiales.",false);return;}
+        HybridPlanner.Decision hybrid=HybridPlanner.decide(q,memory.lastPublicTopic());
+        if(hybrid!=null){
+            if(hybrid.plan()==null)reply(q,hybrid.clarification(),false);
+            else reviewOrRun(q,hybrid.plan());
+            return;
+        }
         Plan plan;
         try{plan=Router.plan(q);}catch(IllegalArgumentException e){plan=null;}
         if(plan!=null){reviewOrRun(q,plan);return;}
         if(AppSearch.requested(q)){reply(q,"No pude interpretar una búsqueda pública válida en YouTube. Indica únicamente el tema que deseas buscar.",false);return;}
         if(Router.explicitAppAction(q)){reply(q,"No pude identificar una acción disponible. Indica el nombre de una aplicación; por ejemplo «abre Calendario» o «busca fotosíntesis en YouTube».",false);return;}
-        String topic=ExtraCommands.research(q);
-        if(topic!=null){research(q,topic);return;}
         if(mind.busy()){reply(q,"El motor conversacional aún está ocupado. Las órdenes directas de aplicaciones, carpetas y batería siguen disponibles.",false);return;}
         if(!mind.ready()){
             fromVoice=false;reply(q,"El modo básico no interpretó esa petición. Con el motor conversacional local puedo razonar sobre instrucciones más naturales.",true);
@@ -177,14 +181,19 @@ public final class ConsoleActivity extends Activity {
             if(decision==null){reply(q,"No logré entenderlo bien. ¿Puedes explicármelo de otra forma?",false);return;}
             if(decision.plan()==null){reply(q,decision.reply(),true);return;}
             if(!visible){reply(q,"El plan está preparado. Vuelve a solicitarlo con VÉRTICE abierto para revisarlo.",false);return;}
+            if(decision.plan().online()&&!HybridPlanner.authorized(decision.plan(),q)){reply(q,"¿Qué tema público quieres consultar?",false);return;}
             reviewOrRun(q,decision.plan());
         }))){awaitingModel=false;modelTicket++;reply(q,"El motor está ocupado.",false);}
     }
-    private void research(String q,String topic){
-        if(!PrivacyRules.publicTopic(topic)){reply(q,"No envié esa consulta. Este buscador está limitado a temas públicos de referencia.",false);return;}
-        waiting=true;operation="BUSCANDO";send.setEnabled(false);bubble("Buscando «"+topic+"» en referencias públicas…",false);refresh();
-        if(fromVoice)speaker.speak("Buscando información en fuentes públicas.",memory.spoken(),false);
-        if(!PublicResearch.start(topic,(answer,ok)->runOnUiThread(()->reply(q,answer,ok))))reply(q,"Ya hay una búsqueda en curso.",false);
+    private void hybridRun(String q,Plan plan,boolean approved){
+        waiting=true;operation="CONSULTANDO";send.setEnabled(false);refresh();
+        final boolean spoken=fromVoice;
+        if(!HybridAgent.start(this,plan,approved,message->runOnUiThread(()->{
+            if(isDestroyed()||isFinishing())return;
+            bubble(message,false);
+            if(spoken&&message.startsWith("Consultando"))speaker.speak("Consultando fuentes públicas.",memory.spoken(),false);
+        }),result->runOnUiThread(()->reply(q,result.text(),result.success()))))
+            reply(q,"Ya estoy completando otra consulta.",false);
     }
     private void workspaceMenu(){
         String[] options={"Ver carpetas","Elegir carpeta de trabajo","Usar espacio privado","Aprender de un archivo o foto"};
@@ -276,6 +285,7 @@ public final class ConsoleActivity extends Activity {
         }else run(q,plan,false);
     }
     private void run(String q,Plan plan,boolean approved){
+        if(plan.online()){hybridRun(q,plan,approved);return;}
         boolean folders=plan.steps.stream().anyMatch(s->s.tool()==Plan.Tool.CREATE_FOLDER||s.tool()==Plan.Tool.LIST_FOLDERS||s.tool()==Plan.Tool.REMOVE_FOLDER);
         if(folders&&plan.steps.stream().noneMatch(Plan.Step::external)){
             waiting=true;operation="GESTIONANDO";send.setEnabled(false);refresh();

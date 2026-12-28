@@ -5,24 +5,28 @@ import java.util.*;
 
 /** The model may propose these typed operations. It is never an execution engine. */
 final class Plan {
-    enum Tool { TIME, BATTERY, CALCULATE, LIST_NOTES, LIST_REMINDERS, LIST_APPS, CREATE_FOLDER, LIST_FOLDERS, REMOVE_FOLDER, OPEN_APP, SEARCH_YOUTUBE, WRITE_NOTE, REMIND }
+    enum Tool { TIME, BATTERY, CALCULATE, LIST_NOTES, LIST_REMINDERS, LIST_APPS, CREATE_FOLDER, LIST_FOLDERS, REMOVE_FOLDER, OPEN_APP, SEARCH_YOUTUBE, WRITE_NOTE, REMIND, PUBLIC_RESEARCH, SAVE_RESEARCH_NOTE }
     record Step(Tool tool, String value, long seconds) {
         Step { if (value == null) value = ""; }
         boolean external() { return tool == Tool.OPEN_APP || tool == Tool.SEARCH_YOUTUBE; }
-        boolean mutation() { return tool == Tool.WRITE_NOTE || tool == Tool.REMIND || tool == Tool.CREATE_FOLDER || tool == Tool.REMOVE_FOLDER; }
+        boolean mutation() { return tool == Tool.SAVE_RESEARCH_NOTE || tool == Tool.WRITE_NOTE || tool == Tool.REMIND || tool == Tool.CREATE_FOLDER || tool == Tool.REMOVE_FOLDER; }
     }
     final List<Step> steps;
     final boolean modelProposed;
     Plan(List<Step> steps,boolean modelProposed){
         if(steps.isEmpty()||steps.size()>4)throw new IllegalArgumentException("Número de pasos inválido");
-        int apps=0;
+        int apps=0; boolean researching=false;
         for(int i=0;i<steps.size();i++){
             Step step=steps.get(i);
             if(!valid(step)||(modelProposed&&step.tool()==Tool.SEARCH_YOUTUBE))throw new IllegalArgumentException("Paso inválido");
+            if(step.tool()==Tool.PUBLIC_RESEARCH){if(researching)throw new IllegalArgumentException("Solo una consulta pública por plan");researching=true;}
+            if(step.tool()==Tool.SAVE_RESEARCH_NOTE&&(!researching||modelProposed||i!=steps.size()-1))throw new IllegalArgumentException("La nota requiere una búsqueda previa");
             if(step.external()&&(++apps>1||i!=steps.size()-1))throw new IllegalArgumentException("Abre una aplicación como último paso");
         }
+        if(researching&&steps.stream().anyMatch(s->!Set.of(Tool.PUBLIC_RESEARCH,Tool.SAVE_RESEARCH_NOTE,Tool.TIME,Tool.BATTERY,Tool.CALCULATE).contains(s.tool())))throw new IllegalArgumentException("Combinación no disponible");
         this.steps=List.copyOf(steps);this.modelProposed=modelProposed;
     }
+    boolean online(){return steps.stream().anyMatch(s->s.tool()==Tool.PUBLIC_RESEARCH);}
     boolean needsReview(){
         for(Step s:steps)if((s.mutation()&&(s.tool()!=Tool.CREATE_FOLDER||modelProposed))||(modelProposed&&s.tool()==Tool.OPEN_APP))return true;
         return false;
@@ -37,6 +41,8 @@ final class Plan {
             case OPEN_APP:return !s.value().isBlank()&&s.seconds()==0&&s.value().length()<=80&&!s.value().matches("(?s).*[<>;\\n\\r].*");
             case SEARCH_YOUTUBE:return s.seconds()==0&&AppSearch.valid(s.value());
             case CREATE_FOLDER:case REMOVE_FOLDER:return FolderRules.valid(s.value())&&s.seconds()==0;
+            case PUBLIC_RESEARCH:return s.seconds()==0&&HybridPlanner.safeTopic(s.value());
+            case SAVE_RESEARCH_NOTE:return s.seconds()==0&&s.value().isEmpty();
             case WRITE_NOTE:return !s.value().isBlank()&&s.seconds()==0;
             case REMIND:return !s.value().isBlank()&&s.seconds()>=1&&s.seconds()<=2592000;
             default:return false;
@@ -80,6 +86,8 @@ final class Plan {
                 case REMOVE_FOLDER:lines.add("Eliminar carpeta privada vacía: "+s.value());break;
                 case OPEN_APP:lines.add("Abrir: "+s.value());break;
                 case SEARCH_YOUTUBE:lines.add("Buscar en YouTube: "+s.value());break;
+                case PUBLIC_RESEARCH:lines.add("Consultar fuentes públicas: "+s.value());break;
+                case SAVE_RESEARCH_NOTE:lines.add("Guardar el resultado con sus fuentes en una nota");break;
                 case WRITE_NOTE:lines.add("Guardar nota: "+s.value());break;
                 case REMIND:lines.add("Recordar en "+s.seconds()+" segundos: "+s.value());break;
             }

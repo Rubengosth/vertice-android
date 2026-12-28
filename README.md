@@ -62,3 +62,11 @@ La revisión 0.1.1 tolera ruido inicial únicamente cuando se reconoce una frase
 - Si una orden de apertura contiene un nombre no reconocido, se pregunta cuál era; una aclaración explícita en los siguientes 45 segundos permite resolverla sin modelar una acción distinta. No se crea un alias permanente implícito.
 - «¿Qué recuerdas de mí?» y Memoria → Lo que recuerda de ti muestran preferencias y alias. Se pueden olvidar individualmente o borrar junto con la conversación. Desactivar la memoria elimina esos aprendizajes. No se indexa la pantalla ni se aprenden credenciales o datos sensibles; los controles son conservadores, no un detector perfecto.
 - Mantiene la separación del ejecutor directo y el modelo conversacional; los permisos del sistema siguen vigentes. No se redescarga el modelo para actualizar si se conserva el mismo paquete y la firma de 0.6.1.
+
+### 0.7.0 — agente híbrido con ejecución comprobada
+- Conserva el modelo conversacional, reconocimiento de voz y herramientas locales. Las consultas públicas usan Wikipedia en español; no requiere claves de IA en la nube ni envía la conversación o archivos al buscador.
+- Planes acotados de hasta cuatro pasos: por ejemplo «Investiga la fotosíntesis y guarda un resumen en una nota» o «Busca información de Cusco y dime la batería». La nota requiere aprobación, conserva extractos breves y enlaces a las fuentes y se comprueba la escritura. Una búsqueda fallida detiene los pasos siguientes.
+- «Busca más sobre eso» recupera el último tema público encontrado si la memoria está habilitada. Al borrar o desactivar memoria se olvida el tema. No reentrena el modelo.
+- El modelo local también puede proponer una consulta pública explícita cuyo tema debe estar literalmente en la petición. No puede publicar, enviar archivos ni inventar herramientas.
+- Desde otras apps, una orden exacta de apertura puede ofrecer una notificación que abre directamente el destino con un toque, sin pasar por el centro de control. Android conserva sus restricciones de inicio en segundo plano. No requiere accesibilidad ni superposición.
+- La conexión real a Wikipedia, el rendimiento del modelo en hardware físico y la apertura desde una notificación dependen del dispositivo y requieren comprobación adicional.

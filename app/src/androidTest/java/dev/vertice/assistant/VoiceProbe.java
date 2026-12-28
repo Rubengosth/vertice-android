@@ -63,6 +63,18 @@ public final class VoiceProbe extends Instrumentation {
             memory.clearTurns();
             b.putBoolean("learning_pass",stored&&recall&&context&&alias&&forgotten&&memory.learned().isEmpty());
         }catch(Exception e){b.putString("learning_error",e.toString());b.putBoolean("learning_pass",false);}
+        try{
+            MemoryVault memory=MemoryVault.get(getTargetContext());
+            Plan task=HybridPlanner.decide("Investiga astronomía y guarda un resumen en una nota","").plan();
+            int count=memory.notes().size();
+            boolean rejected=!HybridAgent.execute(getTargetContext(),task,false,t->new PublicResearch.Outcome("no debe salir",true),m->{}).success();
+            boolean failed=!HybridAgent.execute(getTargetContext(),task,true,t->new PublicResearch.Outcome("sin conexión",false),m->{}).success()&&memory.notes().size()==count;
+            HybridAgent.Result result=HybridAgent.execute(getTargetContext(),task,true,t->new PublicResearch.Outcome("Referencia de prueba · Fuente de prueba",true),m->{});
+            boolean saved=result.success()&&memory.notes().size()==count+1&&memory.notes().get(0).text().contains("Fuente de prueba")&&memory.lastPublicTopic().equals("astronomía");
+            if(saved)memory.deleteNote(memory.notes().get(0).id());
+            memory.clearTurns();
+            b.putBoolean("agent_pass",rejected&&failed&&saved&&memory.lastPublicTopic().isEmpty());
+        }catch(Exception e){b.putString("agent_error",e.toString());b.putBoolean("agent_pass",false);}
         finish(android.app.Activity.RESULT_OK,b);
     }
 }

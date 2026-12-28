@@ -44,7 +44,7 @@ public final class VoiceSession extends Service {
     private volatile boolean stopped,resident,manual,follow,responding;
     private volatile AudioRecord microphone;
     private int backgroundModelTicket;private boolean awaitingBackgroundModel;
-    private NotificationManager notifications;private Speaker speaker;
+    private NotificationManager notifications;private Speaker speaker;private PendingIntent directPress;
     private final BroadcastReceiver batteryReceiver=new BroadcastReceiver(){
         @Override public void onReceive(Context c,Intent intent){
             if(!resident||stopped||!MemoryVault.get(c).alerts()||!notifications.areNotificationsEnabled())return;
@@ -99,9 +99,24 @@ public final class VoiceSession extends Service {
         });
     }
     private void background(String command){
-        if(responding||PublicResearch.busy()){speaker.speak("Estoy trabajando en la solicitud anterior.",MemoryVault.get(this).spoken(),false);return;}
+        if(responding||PublicResearch.busy()||HybridAgent.busy()){speaker.speak("Estoy trabajando en la solicitud anterior.",MemoryVault.get(this).spoken(),false);return;}
         if(awaitingBackgroundModel){awaitingBackgroundModel=false;backgroundModelTicket++;}
         boolean unlocked=!getSystemService(KeyguardManager.class).isDeviceLocked();
+        if(directPress!=null){directPress.cancel();directPress=null;notifications.cancel(PENDING);}
+        if(unlocked){
+            MemoryVault memory=MemoryVault.get(this);
+            HybridPlanner.Decision hybrid=HybridPlanner.decide(command,memory.lastPublicTopic());
+            if(hybrid!=null){
+                if(hybrid.plan()==null){answerBackground(command,hybrid.clarification(),false);return;}
+                if(hybrid.plan().needsReview()){requestForeground(command);return;}
+                responding=true;status("Consultando fuentes públicas…");
+                speaker.speak("Consultando fuentes públicas.",memory.spoken(),false);
+                if(!HybridAgent.start(this,hybrid.plan(),false,message->status(message),
+                    result->main.post(()->answerBackground(command,result.text(),result.success()))))
+                    answerBackground(command,"Ya estoy completando otra consulta.",false);
+                return;
+            }
+        }
         Plan parsed;
         try{parsed=Router.plan(command);}catch(IllegalArgumentException e){parsed=null;}
         final Plan plan=parsed;
@@ -122,16 +137,8 @@ public final class VoiceSession extends Service {
                 answerBackground(command,memory.learn(fact)?"Entendido. Lo tendré en cuenta.":"No guardé esa preferencia. Revisa la memoria.",false);return;
             }
             if(ConversationLearning.aliasRequest(command)){requestForeground(command);return;}
-            if(plan!=null&&plan.steps.stream().anyMatch(Plan.Step::external)){requestForeground(command);return;}
+            if(plan!=null&&plan.steps.stream().anyMatch(Plan.Step::external)){if(!directNotification(plan))requestForeground(command);return;}
             if(AppSearch.requested(command)||Router.explicitAppAction(command)){requestForeground(command);return;}
-            String topic=ExtraCommands.research(command);
-            if(topic!=null){
-                if(!PrivacyRules.publicTopic(topic)){answerBackground(command,"No envié esa consulta a Internet.",false);return;}
-                responding=true;status("Buscando información pública…");
-                speaker.speak("Buscando información en fuentes públicas.",MemoryVault.get(this).spoken(),false);
-                if(!PublicResearch.start(topic,(answer,ok)->main.post(()->answerBackground(command,answer,ok))))answerBackground(command,"Ya hay una búsqueda en curso.",false);
-                return;
-            }
             String folder=ExtraCommands.createFolder(command);
             if(folder!=null&&!FolderRules.valid(folder)){answerBackground(command,"Indica un nombre de carpeta sin rutas.",false);return;}
             LocalMind mind=LocalMind.get(this);
@@ -178,6 +185,25 @@ public final class VoiceSession extends Service {
             notifications.notify(4304,n);
         }
         speaker.speak(result,memory.spoken(),resident);
+    }
+    /** Android's notification opens an exact launcher activity directly, not through ConsoleActivity. */
+    private boolean directNotification(Plan plan){
+        if(plan.modelProposed||plan.steps.size()!=1||plan.steps.get(0).tool()!=Plan.Tool.OPEN_APP||getSystemService(KeyguardManager.class).isDeviceLocked())return false;
+        String label=plan.steps.get(0).value();
+        List<AppDirectory.Item> catalog=AppDirectory.scan(this),matches=AppDirectory.match(label,catalog);
+        AppDirectory.Item item=matches.size()==1?matches.get(0):matches.isEmpty()?MemoryVault.get(this).resolveAlias(label,catalog):null;
+        if(item==null)return false;
+        clearPending();
+        Intent target=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(item.component()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+        PendingIntent tap=PendingIntent.getActivity(this,4310,target,PendingIntent.FLAG_CANCEL_CURRENT|PendingIntent.FLAG_ONE_SHOT|PendingIntent.FLAG_IMMUTABLE);
+        directPress=tap;
+        Notification n=new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle("Abrir "+item.label()).setContentText("Toca para abrir directamente.").setContentIntent(tap)
+            .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).setTimeoutAfter(60000).build();
+        notifications.notify(PENDING,n);
+        main.postDelayed(()->{if(directPress==tap){tap.cancel();directPress=null;notifications.cancel(PENDING);}},60000);
+        speaker.speak("Toca para abrir "+item.label()+".",MemoryVault.get(this).spoken(),false);
+        return true;
     }
     private void requestForeground(String command){
         String token=queue(command);
@@ -261,7 +287,7 @@ public final class VoiceSession extends Service {
         }finally{if(command!=null)command.close();microphone=null;if(record!=null){try{record.stop();}catch(RuntimeException ignored){}record.release();}}
     }
     @Override public void onDestroy(){
-        unregisterReceiver(batteryReceiver);stopped=true;resident=false;if(active==this)active=null;
+        unregisterReceiver(batteryReceiver);if(directPress!=null){directPress.cancel();directPress=null;}stopped=true;resident=false;if(active==this)active=null;
         AudioRecord r=microphone;if(r!=null)try{r.stop();}catch(RuntimeException ignored){}
         worker.shutdownNow();actions.shutdownNow();stopForeground(STOP_FOREGROUND_REMOVE);
         Listener l=listener;if(l!=null)l.status("Micrófono apagado",false);
