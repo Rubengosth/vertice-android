@@ -48,6 +48,21 @@ public final class VoiceProbe extends Instrumentation {
             android.net.Uri uri=request.getData();
             b.putBoolean("search_intent_pass",android.content.Intent.ACTION_VIEW.equals(request.getAction())&&"www.youtube.com".equals(uri.getHost())&&"/results".equals(uri.getPath())&&"Feid & música".equals(uri.getQueryParameter("search_query")));
         }catch(Exception e){b.putBoolean("search_intent_pass",false);}
+        try{
+            MemoryVault memory=MemoryVault.get(getTargetContext());
+            memory.clearTurns();memory.remember(true);
+            boolean stored=memory.learn(ConversationLearning.learn("Prefiero respuestas cortas"))&&memory.learn(ConversationLearning.learn("Me interesa la astronomía"));
+            boolean recall=memory.learnedSummary().contains("astronomía")&&memory.relevantContext("astronomía").contains("Respuestas breves y directas");
+            memory.record("Proyecto telescopio","Construcción de un telescopio básico.");
+            for(int i=0;i<4;i++)memory.record("Consulta de prueba "+i,"Respuesta de prueba "+i);
+            boolean context=memory.relevantContext("telescopio").contains("Proyecto telescopio");
+            java.util.List<AppDirectory.Item> catalog=AppDirectory.scan(getTargetContext());
+            java.util.List<AppDirectory.Item> target=AppDirectory.match("Atlas Prueba",catalog);
+            boolean alias=target.size()==1&&memory.teachAlias("bitacora",target.get(0))&&memory.resolveAlias("bitacora",catalog)!=null&&memory.resolveAlias("bitacora",java.util.List.of())==null;
+            boolean forgotten=memory.forgetLearned("alias:bitacora")&&memory.resolveAlias("bitacora",catalog)==null;
+            memory.clearTurns();
+            b.putBoolean("learning_pass",stored&&recall&&context&&alias&&forgotten&&memory.learned().isEmpty());
+        }catch(Exception e){b.putString("learning_error",e.toString());b.putBoolean("learning_pass",false);}
         finish(android.app.Activity.RESULT_OK,b);
     }
 }

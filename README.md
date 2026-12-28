@@ -54,3 +54,11 @@ La revisión 0.1.1 tolera ruido inicial únicamente cuando se reconoce una frase
 - Si Android no cambia de pantalla, el asistente muestra una opción de reintentar. La apertura desde la pantalla principal requiere la notificación de la sesión cuando Android restringe las aperturas en segundo plano.
 - Las órdenes directas continúan disponibles durante una consulta de IA. La espera de la respuesta se limita a 25 segundos; si el cálculo nativo tarda más, se descarta el resultado tardío (no implica que el cálculo nativo pueda cancelarse).
 - Las pruebas de regresión incluyen dos apps de prueba distintas, la frase reportada y el enlace de búsqueda codificado. Probar la app real de YouTube en un Android físico queda pendiente.
+
+### 0.6.2 — conversación y aprendizaje local
+- Una operación usa un resultado tipado interno; el texto normal dice «Abriendo Contactos» o «Buscando…», sin mostrar el diagnóstico técnico de Android. Es una solicitud de apertura, no una afirmación de que otra app se abrió.
+- El contexto reutiliza hasta 48 intercambios recientes, recupera coincidencias de temas anteriores y selecciona preferencias explícitas. La inferencia conserva un presupuesto acotado de contexto; no reentrena el modelo.
+- Ejemplos: «Prefiero respuestas cortas», «Me interesa la astronomía», «Cuando diga bitácora, me refiero a Atlas Prueba». Los alias son voluntarios, se enlazan a una app instalada única y se revalidan antes de abrirla. Los nombres reales tienen prioridad.
+- Si una orden de apertura contiene un nombre no reconocido, se pregunta cuál era; una aclaración explícita en los siguientes 45 segundos permite resolverla sin modelar una acción distinta. No se crea un alias permanente implícito.
+- «¿Qué recuerdas de mí?» y Memoria → Lo que recuerda de ti muestran preferencias y alias. Se pueden olvidar individualmente o borrar junto con la conversación. Desactivar la memoria elimina esos aprendizajes. No se indexa la pantalla ni se aprenden credenciales o datos sensibles; los controles son conservadores, no un detector perfecto.
+- Mantiene la separación del ejecutor directo y el modelo conversacional; los permisos del sistema siguen vigentes. No se redescarga el modelo para actualizar si se conserva el mismo paquete y la firma de 0.6.1.

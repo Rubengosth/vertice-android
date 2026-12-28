@@ -46,20 +46,21 @@ final class AppDirectory {
         Uri uri=new Uri.Builder().scheme("https").authority("www.youtube.com").appendPath("results").appendQueryParameter("search_query",query).build();
         return new Intent(Intent.ACTION_VIEW,uri).addCategory(Intent.CATEGORY_BROWSABLE);
     }
-    static String searchYouTube(Activity activity,String query){
+    record SearchResult(String text,boolean requested){}
+    static SearchResult searchYouTube(Activity activity,String query){
         Intent search=youtubeSearchIntent(query);
         // Prefer the official app. Fall back to Android's normal link handler, never an arbitrary URL.
         Intent direct=new Intent(search).setPackage(YOUTUBE_PACKAGE);
         try{
             if(direct.resolveActivity(activity.getPackageManager())!=null){
                 activity.startActivity(direct);
-                return "Solicitud enviada a Android: buscar «"+query+"» en YouTube.";
+                return new SearchResult("Buscando «"+query+"» en YouTube.",true);
             }
         }catch(RuntimeException ignored){}
         try{
             activity.startActivity(search);
-            return "Solicitud enviada a Android: buscar «"+query+"» en YouTube mediante el navegador.";
-        }catch(RuntimeException ignored){return "Android no encontró una aplicación que pueda abrir la búsqueda de YouTube.";}
+            return new SearchResult("Buscando «"+query+"» en YouTube desde el navegador.",true);
+        }catch(RuntimeException ignored){return new SearchResult("No encontré una aplicación para abrir esa búsqueda de YouTube.",false);}
     }
     static boolean launch(Activity activity,Item item){
         // Validate the exact component is still available before launch.

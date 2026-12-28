@@ -15,18 +15,21 @@ final class ToolRunner {
         return b==null?-1:b.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
     }
     /** Validates all app targets before any changes. Execution remains bounded to registered operations. */
-    String execute(Plan plan,String user,boolean approved){
-        if(plan.needsReview()&&!approved)return "La operación necesita revisión.";
-        if(!(context instanceof Activity)&&(!plan.backgroundSafe()||(plan.steps.stream().anyMatch(s->s.tool()==Plan.Tool.CREATE_FOLDER)&&context.getSystemService(android.app.KeyguardManager.class).isDeviceLocked())))return "Abre VÉRTICE para realizar esta operación.";
+    record Result(String text,boolean launchRequested,String app){}
+    String execute(Plan plan,String user,boolean approved){return executeDetailed(plan,user,approved).text();}
+    private static Result message(String text){return new Result(text,false,"");}
+    Result executeDetailed(Plan plan,String user,boolean approved){
+        if(plan.needsReview()&&!approved)return message("La operación necesita revisión.");
+        if(!(context instanceof Activity)&&(!plan.backgroundSafe()||(plan.steps.stream().anyMatch(s->s.tool()==Plan.Tool.CREATE_FOLDER)&&context.getSystemService(android.app.KeyguardManager.class).isDeviceLocked())))return message("Abre VÉRTICE para realizar esta operación.");
         Map<Plan.Step,AppDirectory.Item> resolved=new HashMap<>();
         for(Plan.Step s:plan.steps)if(s.tool()==Plan.Tool.OPEN_APP){
             List<AppDirectory.Item> matches=AppDirectory.match(s.value(),AppDirectory.scan(context));
-            if(matches.isEmpty())return "No encontré «"+s.value()+"» entre tus aplicaciones disponibles.";
-            if(matches.size()!=1)return "Hay varias aplicaciones con ese nombre. Abre la que necesitas manualmente o indica su nombre exacto.";
-            if(plan.modelProposed&&!AppDirectory.userNamed(user,matches.get(0).label()))return "No puedo abrir una aplicación que no nombraste.";
+            if(matches.isEmpty())return message("No encontré «"+s.value()+"». ¿Qué aplicación querías abrir?");
+            if(matches.size()!=1)return message("Hay varias aplicaciones con ese nombre. ¿Cuál necesitas?");
+            if(plan.modelProposed&&!AppDirectory.userNamed(user,matches.get(0).label()))return message("No puedo abrir una aplicación que no nombraste.");
             resolved.put(s,matches.get(0));
         }
-        List<String> result=new ArrayList<>();
+        List<String> result=new ArrayList<>();boolean requested=false;String appName="";
         for(Plan.Step s:plan.steps){
             try{
                 switch(s.tool()){
@@ -45,13 +48,15 @@ final class ToolRunner {
                         result.add("Recordatorio guardado para "+date(due)+": "+s.value()+".");
                         if(!context.getSystemService(android.app.NotificationManager.class).areNotificationsEnabled())result.add("Activa las notificaciones para recibir avisos.");break;
                     case OPEN_APP:AppDirectory.Item app=resolved.get(s);
-                        if(AppDirectory.launch((Activity)context,app)){result.add("Solicitud enviada a Android: abrir "+app.label()+".");}
-                        else result.add("Android no permitió abrir "+app.label()+".");break;
-                    case SEARCH_YOUTUBE:result.add(AppDirectory.searchYouTube((Activity)context,s.value()));break;
+                        if(AppDirectory.launch((Activity)context,app)){
+                            requested=true;appName=app.label();
+                            result.add(memory.preference("estilo").equals("Respuestas breves y directas")?"Abriendo "+app.label()+".":"Enseguida. Abriendo "+app.label()+".");
+                        }else result.add("No pude abrir "+app.label()+".");break;
+                    case SEARCH_YOUTUBE:AppDirectory.SearchResult search=AppDirectory.searchYouTube((Activity)context,s.value());result.add(search.text());requested=search.requested();if(requested)appName="YouTube";break;
                 }
             }catch(RuntimeException e){result.add("No pude completar el siguiente paso: "+s.tool().name()+".");break;}
         }
-        return String.join("\n",result);
+        return new Result(String.join("\n",result),requested,appName);
     }
     private static String summary(List<MemoryVault.Entry> rows,boolean reminders){
         if(rows.isEmpty())return reminders?"No tienes recordatorios pendientes.":"No hay notas guardadas.";

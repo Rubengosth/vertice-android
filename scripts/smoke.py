@@ -77,8 +77,24 @@ try:
     time.sleep(1)
     launch();page=root("youtube-search-return")
     items=texts(page)
-    results["search_no_model"]=any("Solicitud enviada a Android: buscar «feid» en YouTube" in t or "Android no encontró una aplicación que pueda abrir la búsqueda de YouTube." in t for t in items)
+    results["search_no_model"]=any("Buscando «feid» en YouTube" in t or "No encontré una aplicación para abrir esa búsqueda de YouTube." in t for t in items)
     results["immediate_following_action"]=any("Batería:" in t for t in texts(send("dime la bateria")))
+    # Explicit preferences and aliases persist through a process restart, without the local model.
+    results["learn_style"]=any("Tendré en cuenta" in t for t in texts(send("Prefiero respuestas cortas")))
+    results["teach_alias"]=any("abriré Atlas Prueba" in t for t in texts(send("Cuando diga bitacora me refiero a Atlas Prueba")))
+    adb("shell","am","force-stop",PKG);launch()
+    results["learned_recall"]=any("Respuestas breves y directas" in t and "bitacora" in t for t in texts(send("que recuerdas de mi")))
+    page=send("abre bitacora")
+    for i in range(4):
+        if any("Atlas Prueba abierto" in t for t in texts(page)):break
+        time.sleep(.6);page=root("learned-launch")
+    results["learned_alias_launch"]=any("Atlas Prueba abierto" in t for t in texts(page));launch()
+    results["clarification"]=any("Que aplicacion" in t or "Qué aplicación" in t or "qué aplicación" in t for t in texts(send("abre xylophon99")))
+    page=send("me referia a Sierra Prueba")
+    for i in range(4):
+        if any("Sierra Prueba abierto" in t for t in texts(page)):break
+        time.sleep(.6);page=root("corrected-launch")
+    results["contextual_correction"]=any("Sierra Prueba abierto" in t for t in texts(page));launch()
     # The initial voice session starts automatically. Create and list a real private directory.
     results["folder_create"]=any("Carpeta creada: Proyecto Azul" in t for t in texts(send("crea una carpeta con nombre Proyecto Azul")))
     results["folder_list"]=any("Proyecto Azul" in t and "Espacio privado" in t for t in texts(send("mis carpetas")))

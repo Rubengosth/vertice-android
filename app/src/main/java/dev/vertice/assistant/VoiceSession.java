@@ -114,6 +114,14 @@ public final class VoiceSession extends Service {
         }
         // The session never reads another app's screen; speaking can continue independently while unlocked.
         if(unlocked){
+            MemoryVault memory=MemoryVault.get(this);
+            if(ConversationLearning.wakeOnly(command)){answerBackground(command,"Te escucho. ¿Qué necesitas?",false);return;}
+            if(ConversationLearning.recall(command)){answerBackground(command,memory.learnedSummary(),false);return;}
+            ConversationLearning.Fact fact=ConversationLearning.learn(command);
+            if(fact!=null){
+                answerBackground(command,memory.learn(fact)?"Entendido. Lo tendré en cuenta.":"No guardé esa preferencia. Revisa la memoria.",false);return;
+            }
+            if(ConversationLearning.aliasRequest(command)){requestForeground(command);return;}
             if(plan!=null&&plan.steps.stream().anyMatch(Plan.Step::external)){requestForeground(command);return;}
             if(AppSearch.requested(command)||Router.explicitAppAction(command)){requestForeground(command);return;}
             String topic=ExtraCommands.research(command);
@@ -136,7 +144,7 @@ public final class VoiceSession extends Service {
                     answerBackground(command,"El modelo local tardó demasiado. Puedes seguir con las órdenes directas.",false);
                 },25000);
                 Set<Plan.Tool> allowed=Set.of(Plan.Tool.TIME,Plan.Tool.BATTERY,Plan.Tool.CALCULATE);
-                String prompt=ConversationBrain.prompt(command,new ToolRunner(this).ground(),MemoryVault.get(this).recentContext(),allowed,List.of());
+                String prompt=ConversationBrain.prompt(command,new ToolRunner(this).ground(),MemoryVault.get(this).relevantContext(command),allowed,List.of());
                 if(!mind.infer(prompt,(raw,ok)->main.post(()->{
                     if(stopped||!awaitingBackgroundModel||ticket!=backgroundModelTicket)return;
                     awaitingBackgroundModel=false;

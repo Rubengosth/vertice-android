@@ -1,9 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
-        <activity android:name="dev.vertice.assistant.AtlasFixture" android:exported="true" android:label="Atlas Prueba">
+        <activity android:name="dev.vertice.assistant.AtlasFixture" android:exported="true" android:label="Atlas Prueba" android:taskAffinity="dev.vertice.fixture.atlas">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
-        <activity android:name="dev.vertice.assistant.SierraFixture" android:exported="true" android:label="Sierra Prueba">
+        <activity android:name="dev.vertice.assistant.SierraFixture" android:exported="true" android:label="Sierra Prueba" android:taskAffinity="dev.vertice.fixture.sierra">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
     </application>

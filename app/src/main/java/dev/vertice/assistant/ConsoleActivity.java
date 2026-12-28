@@ -21,7 +21,7 @@ public final class ConsoleActivity extends Activity {
     private TextView modelStatus,voiceStatus,batteryStatus,statusLine;private Button mic,hands,send;
     private Halo halo;private boolean visible,waiting,fromVoice,lowWarned,offeredModel,autoAttempted,firstResume=true;private String operation="";private String pendingVoiceMode;
     private boolean awaitingModel;private int modelTicket,launchTicket;
-    private boolean leftForLaunch;private Button launchHint;
+    private boolean leftForLaunch;private Button launchHint;private String pendingAppName;private long pendingAppUntil;
     private final Handler main=new Handler(Looper.getMainLooper());
     private final java.util.concurrent.ExecutorService localActions=java.util.concurrent.Executors.newSingleThreadExecutor();
     private final VoiceSession.Listener listener=new VoiceSession.Listener(){
@@ -99,13 +99,36 @@ public final class ConsoleActivity extends Activity {
     private void announce(String text){reply("",text,false);}
     private void submit(String raw){
         String q=Router.stripWake(raw);
-        if(q.isBlank())return;
+        if(q.isBlank()){if(fromVoice&&ConversationLearning.wakeOnly(raw))reply("","Te escucho.",false);return;}
         if(q.length()>600){announce("Divide la instrucción en partes de hasta 600 caracteres.");return;}
         if(waiting){bubble("Estoy completando una operación breve. Intenta de nuevo en unos segundos.",false);fromVoice=false;return;}
         if(awaitingModel){awaitingModel=false;modelTicket++;bubble("Consulta anterior descartada. Atiendo la nueva instrucción.",false);}
         if(launchHint!=null){transcript.removeView(launchHint);launchHint=null;}launchTicket++;
         bubble(q,true);String normalized=Router.normalize(q);
-        if(normalized.matches("(?:hola|buenos dias|buenas tardes|buenas noches)")){reply(q,"VÉRTICE operativo. ¿En qué puedo ayudarte?",true);return;}
+        if(fromVoice&&ConversationLearning.wakeOnly(raw)){reply(q,"Te escucho. ¿Qué necesitas?",false);return;}
+        if(ConversationLearning.recall(q)){reply(q,memory.learnedSummary(),false);return;}
+        ConversationLearning.Fact fact=ConversationLearning.learn(q);
+        if(fact!=null){
+            if(!memory.remember()){reply(q,"Entendido. La memoria está desactivada, así que no guardaré esa preferencia.",false);return;}
+            boolean saved=memory.learn(fact);
+            reply(q,saved?(fact.key().equals("estilo")||fact.key().equals("tono")?"Entendido. Tendré en cuenta cómo prefieres que te responda.":"Lo tendré en cuenta en próximas conversaciones."):"No pude guardar esa preferencia. Revisa Memoria.",false);return;
+        }
+        if(ConversationLearning.aliasRequest(q)){
+            ConversationLearning.Alias alias=ConversationLearning.alias(q);
+            if(alias==null){reply(q,"Dime el nombre alternativo y la aplicación a la que te refieres.",false);return;}
+            teachAlias(q,alias);return;
+        }
+        if(pendingAppName!=null&&SystemClock.elapsedRealtime()<pendingAppUntil){
+            String correction=ConversationLearning.correction(q);
+            List<AppDirectory.Item> matched=correction==null?List.of():AppDirectory.match(correction,AppDirectory.scan(this));
+            if(matched.size()==1){
+                pendingAppName=null;
+                reviewOrRun(q,new Plan(List.of(new Plan.Step(Plan.Tool.OPEN_APP,matched.get(0).label(),0)),false));return;
+            }
+            // Never treat an unrelated next instruction as a correction.
+            pendingAppName=null;
+        }else pendingAppName=null;
+        if(normalized.matches("(?:hola|buenos dias|buenas tardes|buenas noches)")){reply(q,"¿En qué puedo ayudarte?",true);return;}
         if(normalized.matches("(?:estado|estado del sistema|diagnostico|resumen)")){reply(q,tools.ground()+" Motor: "+mind.state()+".",true);return;}
         if(normalized.matches("(?:que puedes hacer|ayuda|capacidades)")){reply(q,"Puedo abrir aplicaciones disponibles por nombre, verificar cálculos, consultar fecha y batería, gestionar notas y recordatorios y combinar tareas. Puedo listar aplicaciones, recordar la última que abrí y resolver nombres parecidos con tu elección. Activa el modelo local para conversación natural.",true);return;}
         if(ConversationBrain.repeat(q)){
@@ -137,23 +160,21 @@ public final class ConsoleActivity extends Activity {
             if(!offeredModel){offeredModel=true;offerModel();}
             return;
         }
-        List<String> names=new ArrayList<>();
-        for(AppDirectory.Item a:AppDirectory.scan(this))if(AppDirectory.userNamed(q,a.label())&&!names.contains(a.label()))names.add(a.label());
-        Set<Plan.Tool> allowed=ConversationBrain.tools(q,names);
-        String prompt=ConversationBrain.prompt(q,tools.ground(),memory.relevantContext(q)+knowledge.context(q),allowed,names);
+        Set<Plan.Tool> allowed=ConversationBrain.tools(q,List.of());
+        String prompt=ConversationBrain.prompt(q,tools.ground(),memory.relevantContext(q)+knowledge.context(q),allowed,List.of());
         awaitingModel=true;final int ticket=++modelTicket;final boolean spokenRequest=fromVoice;
-        bubble("Analizando la consulta localmente… Puedes seguir dando órdenes directas.",false);refresh();
+        refresh();
         main.postDelayed(()->{
             if(isDestroyed()||isFinishing()||ticket!=modelTicket||!awaitingModel)return;
             awaitingModel=false;modelTicket++;fromVoice=spokenRequest;
-            reply(q,"El modelo local tardó demasiado. No se ejecutó ninguna acción. Puedes seguir utilizando las órdenes directas.",false);
+            reply(q,"Estoy tardando más de lo esperado. ¿Probamos con otra pregunta?",false);
         },25000);
         if(!mind.infer(prompt,(answer,ok)->runOnUiThread(()->{
             if(isDestroyed()||isFinishing()||ticket!=modelTicket||!awaitingModel)return;
             awaitingModel=false;fromVoice=spokenRequest;
             if(!ok){reply(q,answer,false);return;}
             ConversationBrain.Decision decision=ConversationBrain.parse(answer,allowed);
-            if(decision==null){reply(q,"No logré interpretar una respuesta verificable. Reformula la petición; no he ejecutado cambios.",true);return;}
+            if(decision==null){reply(q,"No logré entenderlo bien. ¿Puedes explicármelo de otra forma?",false);return;}
             if(decision.plan()==null){reply(q,decision.reply(),true);return;}
             if(!visible){reply(q,"El plan está preparado. Vuelve a solicitarlo con VÉRTICE abierto para revisarlo.",false);return;}
             reviewOrRun(q,decision.plan());
@@ -207,17 +228,36 @@ public final class ConsoleActivity extends Activity {
             .setNegativeButton("Ahora no",null)
             .setPositiveButton("Activar",(d,w)->{if(mind.download(LocalMind.Model.BASIC,this::modelResult))announce("Descargando el motor local. Puedes seguir usando las herramientas básicas cuando termine.");}).show();
     }
+    private void teachAlias(String q,ConversationLearning.Alias alias){
+        if(!memory.remember()){reply(q,"Necesitas activar la memoria de conversación para guardar ese nombre.",false);return;}
+        List<AppDirectory.Item> catalog=AppDirectory.scan(this);
+        List<AppDirectory.Item> target=AppDirectory.match(alias.app(),catalog);
+        if(target.size()!=1){reply(q,"¿Cuál es el nombre exacto de la aplicación? No guardaré una asociación incorrecta.",false);return;}
+        if(!AppDirectory.match(alias.name(),catalog).isEmpty()){reply(q,"Ese nombre ya corresponde a una aplicación instalada. Elige otro para evitar confusiones.",false);return;}
+        boolean saved=memory.teachAlias(alias.name(),target.get(0));
+        reply(q,saved?"Entendido. Cuando digas «abre "+alias.name()+"», abriré "+target.get(0).label()+".":"No pude guardar ese nombre.",false);
+    }
     private void reviewOrRun(String q,Plan plan){
         for(Plan.Step step:plan.steps){
             if(step.tool()!=Plan.Tool.OPEN_APP)continue;
             List<AppDirectory.Item> catalog=AppDirectory.scan(this),exact=AppDirectory.match(step.value(),catalog);
             if(exact.size()>1){reply(q,"Hay varias aplicaciones con ese nombre. Indica un nombre único o abre la que deseas manualmente.",true);return;}
             if(exact.isEmpty()){
+                AppDirectory.Item learned=memory.resolveAlias(step.value(),catalog);
+                if(learned!=null){
+                    List<Plan.Step> resolved=new ArrayList<>();
+                    for(Plan.Step current:plan.steps)resolved.add(current==step?new Plan.Step(Plan.Tool.OPEN_APP,learned.label(),0):current);
+                    reviewOrRun(q,new Plan(resolved,plan.modelProposed));return;
+                }
                 // A possible typo is never an automatic launch. Select an exact installed label.
                 List<AppDirectory.Item> choices=new ArrayList<>();
                 for(AppDirectory.Item item:AppDirectory.suggestions(step.value(),catalog))
                     if(AppDirectory.match(item.label(),catalog).size()==1)choices.add(item);
-                if(choices.isEmpty()){reply(q,"No encontré «"+step.value()+"» entre tus aplicaciones disponibles.",true);return;}
+                if(choices.isEmpty()){
+                    if(plan.steps.size()==1){pendingAppName=step.value();pendingAppUntil=SystemClock.elapsedRealtime()+45000;reply(q,"No entendí qué aplicación querías abrir. ¿Cuál era?",false);}
+                    else reply(q,"No pude identificar una de las aplicaciones.",false);
+                    return;
+                }
                 String[] labels=choices.stream().map(AppDirectory.Item::label).toArray(String[]::new);
                 fromVoice=false;
                 new AlertDialog.Builder(this).setTitle("¿Qué aplicación quieres abrir?").setItems(labels,(d,w)->{
@@ -246,20 +286,17 @@ public final class ConsoleActivity extends Activity {
             if(!visible){reply(q,"Abre VÉRTICE para completar esa acción.",false);return;}
             leftForLaunch=false;
         }
-        String result=tools.execute(plan,q,approved);
+        ToolRunner.Result outcome=tools.executeDetailed(plan,q,approved);
+        String result=outcome.text();
         if(external!=null){
             // Stop the open mic follow-up after external actions. A fresh wake word is required.
             fromVoice=false;
-            if(result.contains("Solicitud enviada a Android:")){
-                if(external.tool()==Plan.Tool.OPEN_APP){
-                    List<AppDirectory.Item> candidates=AppDirectory.match(external.value(),AppDirectory.scan(this));
-                    if(candidates.size()==1)memory.lastApp(candidates.get(0).label());
-                }
-                else memory.lastApp("YouTube");
+            if(outcome.launchRequested()){
+                memory.lastApp(outcome.app());
                 int attempt=++launchTicket;
                 main.postDelayed(()->{
                     if(isDestroyed()||!visible||leftForLaunch||attempt!=launchTicket)return;
-                    bubble("Android no cambió de aplicación. Toca Reintentar para solicitar la apertura de nuevo.",false);
+                    bubble("Parece que no se abrió. ¿Quieres que lo intente otra vez?",false);
                     Button retry=button("Reintentar apertura",true);launchHint=retry;
                     transcript.addView(retry);retry.setOnClickListener(v->{transcript.removeView(retry);launchHint=null;launchTicket++;run(q,new Plan(List.of(external),false),false);});
                     chat.post(()->chat.fullScroll(View.FOCUS_DOWN));
@@ -314,9 +351,18 @@ public final class ConsoleActivity extends Activity {
         else if(request==STUDY)study(data.getData());
     }
     private void modelResult(String s,boolean ok){runOnUiThread(()->{if(!isDestroyed()&&!isFinishing())announce(s);});}
+    private void learnedMenu(){
+        List<MemoryVault.Learned> items=memory.learned();
+        if(items.isEmpty()){new AlertDialog.Builder(this).setTitle("Lo que recuerdo").setMessage(memory.learnedSummary()).setPositiveButton("Cerrar",null).show();return;}
+        String[] labels=items.stream().map(MemoryVault.Learned::label).toArray(String[]::new);
+        new AlertDialog.Builder(this).setTitle("Lo que recuerdo").setItems(labels,(d,i)->new AlertDialog.Builder(this)
+            .setTitle("Olvidar este aprendizaje").setMessage(labels[i]).setNegativeButton("Conservar",null)
+            .setPositiveButton("Olvidar",(x,y)->announce(memory.forgetLearned(items.get(i).key())?"Lo he olvidado.":"No pude eliminarlo.")).show())
+            .setNegativeButton("Cerrar",null).show();
+    }
     private void memoryMenu(){
-        new AlertDialog.Builder(this).setTitle("Memoria privada").setItems(new String[]{"Notas","Recordatorios","Borrar conversación","Aprender de archivo o foto","Material aprendido"},(d,w)->{
-            if(w==0)entries(false);else if(w==1)entries(true);else if(w==3)pickStudy();else if(w==4)knowledgeMenu();else new AlertDialog.Builder(this).setTitle("Borrar conversación").setMessage("Se eliminará el contexto guardado; no afecta notas ni recordatorios.")
+        new AlertDialog.Builder(this).setTitle("Memoria privada").setItems(new String[]{"Notas","Recordatorios","Borrar conversación","Aprender de archivo o foto","Material aprendido","Lo que recuerda de ti"},(d,w)->{
+            if(w==0)entries(false);else if(w==1)entries(true);else if(w==3)pickStudy();else if(w==4)knowledgeMenu();else if(w==5)learnedMenu();else new AlertDialog.Builder(this).setTitle("Borrar conversación").setMessage("Se borrarán las conversaciones, preferencias y nombres de apps aprendidos; no afecta notas, documentos ni recordatorios.")
                 .setNegativeButton("Cancelar",null).setPositiveButton("Borrar",(x,y)->{memory.clearTurns();transcript.removeAllViews();announce("Contexto eliminado.");}).show();
         }).setNegativeButton("Cerrar",null).show();
     }
@@ -329,7 +375,7 @@ public final class ConsoleActivity extends Activity {
         }).show()).setNegativeButton("Cerrar",null).show();
     }
     private void settings(){
-        String[] labels={"Respuesta hablada (si hay voz española local)","Conservar conversaciones en este dispositivo","Avisos de batería baja"};
+        String[] labels={"Respuesta hablada (si hay voz española local)","Recordar conversaciones y preferencias en este dispositivo","Avisos de batería baja"};
         boolean[] enabled={memory.spoken(),memory.remember(),memory.alerts()};
         new AlertDialog.Builder(this).setTitle("Ajustes locales").setMultiChoiceItems(labels,enabled,(d,w,on)->{if(w==0){memory.spoken(on);if(!on)speaker.stop();}else if(w==1)memory.remember(on);else memory.alerts(on);})
             .setPositiveButton("Listo",null).show();

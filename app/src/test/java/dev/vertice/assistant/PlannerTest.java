@@ -109,6 +109,25 @@ public class PlannerTest {
         assertFalse(ConversationBrain.tools("vertiz abre facebook",List.of("Facebook","YouTube")).contains(Plan.Tool.OPEN_APP));
         assertNull(Plan.parseModel("{\"steps\":[{\"tool\":\"SEARCH_YOUTUBE\",\"value\":\"feid\",\"seconds\":0}]}",Set.of(Plan.Tool.SEARCH_YOUTUBE)));
     }
+    @Test public void conversationalLearningAndCorrections(){
+        assertEquals("Respuestas breves y directas",ConversationLearning.learn("Prefiero respuestas cortas").value());
+        assertEquals("Respuestas detalladas",ConversationLearning.learn("Prefiero respuestas detalladas").value());
+        assertEquals("Tono formal y profesional",ConversationLearning.learn("Prefiero un tono formal").value());
+        assertEquals("Interés: la astronomía",ConversationLearning.learn("Me interesa la astronomía").value());
+        assertNull(ConversationLearning.learn("Me gusta mi contraseña"));
+        assertNull(ConversationLearning.learn("Me gusta fumar"));
+        assertNull(ConversationLearning.learn("Me gusta mi escuela"));
+        assertNull(ConversationLearning.learn("Me gusta el número 123456789"));
+        ConversationLearning.Alias a=ConversationLearning.alias("Cuando diga agenda, me refiero a Contactos.");
+        assertNotNull(a);assertEquals("agenda",a.name());assertEquals("Contactos",a.app());
+        assertNull(ConversationLearning.alias("cuando diga agenda abre mi contraseña"));
+        assertEquals("Contactos",ConversationLearning.correction("No, me refería a Contactos."));
+        assertTrue(ConversationLearning.recall("¿Qué recuerdas de mí?"));
+        assertTrue(ConversationLearning.wakeOnly("ortiz"));
+        assertFalse(ConversationLearning.wakeOnly("abre Ortiz"));
+        assertEquals(1,ConversationLearning.relevance("dime sobre astronomía","Interés: la astronomía"));
+        assertEquals(0,ConversationLearning.relevance("dime sobre astronomía","música y tecnología"));
+    }
     @Test public void publicResearchAndPrivacy() throws Exception{
         assertEquals("Cusco",ExtraCommands.research("Dame información de Cusco"));
         assertEquals("fotosintesis",ExtraCommands.research("busca en internet fotosintesis"));
