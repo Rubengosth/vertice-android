@@ -3,6 +3,9 @@
         <activity android:name="dev.vertice.assistant.AtlasFixture" android:exported="true" android:label="Atlas Prueba">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
+        <activity android:name="dev.vertice.assistant.SierraFixture" android:exported="true" android:label="Sierra Prueba">
+            <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+        </activity>
     </application>
     <instrumentation android:name="dev.vertice.assistant.ResearchProbe" android:targetPackage="dev.vertice.assistant"/>
     <instrumentation android:name="dev.vertice.assistant.ModelProbe" android:targetPackage="dev.vertice.assistant"/>

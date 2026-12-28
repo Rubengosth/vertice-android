@@ -45,8 +45,9 @@ final class ToolRunner {
                         result.add("Recordatorio guardado para "+date(due)+": "+s.value()+".");
                         if(!context.getSystemService(android.app.NotificationManager.class).areNotificationsEnabled())result.add("Activa las notificaciones para recibir avisos.");break;
                     case OPEN_APP:AppDirectory.Item app=resolved.get(s);
-                        if(AppDirectory.launch((Activity)context,app)){memory.lastApp(app.label());result.add("Abriendo "+app.label()+".");}
+                        if(AppDirectory.launch((Activity)context,app)){result.add("Solicitud enviada a Android: abrir "+app.label()+".");}
                         else result.add("Android no permitió abrir "+app.label()+".");break;
+                    case SEARCH_YOUTUBE:result.add(AppDirectory.searchYouTube((Activity)context,s.value()));break;
                 }
             }catch(RuntimeException e){result.add("No pude completar el siguiente paso: "+s.tool().name()+".");break;}
         }

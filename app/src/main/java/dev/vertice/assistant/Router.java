@@ -10,12 +10,12 @@ final class Router {
     }
     static String stripWake(String s){
         if(s==null)return "";
-        return s.strip().replaceFirst("(?iu)^(?:(?:oye|hola)\\s+)?v[eé]rtice(?:[,!:]\\s*|\\s+|$)","").strip();
+        return s.strip().replaceFirst("(?iu)^(?:(?:oye|hola)\\s+)?v[eé]rt(?:ice|iz|is)(?:[,!:]\\s*|\\s+|$)","").strip();
     }
     // Full recognizer must confirm the address in pre-roll before executing a one-sentence command.
     static String afterWake(String text){
         if(text==null)return null;
-        Matcher m=Pattern.compile("(?iu)^\\s*(?:\\[unk\\]\\s+)?(?:(?:oye|hola)\\s+)?v[eé]rtice(?:[,!:]\\s*|\\s+|$)(.*)$").matcher(text.strip());
+        Matcher m=Pattern.compile("(?iu)^\\s*(?:\\[unk\\]\\s+)?(?:(?:oye|hola)\\s+)?v[eé]rt(?:ice|iz|is)(?:[,!:]\\s*|\\s+|$)(.*)$").matcher(text.strip());
         return m.matches()?m.group(1).strip():null;
     }
     static boolean wake(String s){
@@ -24,7 +24,7 @@ final class Router {
         // Never accept unknown + bare name or a general sentence.
         return normalized.matches("vertice(?: unk)?|(?:unk )?(?:oye|hola) vertice(?: unk)?");
     }
-    private static final Pattern OPEN=Pattern.compile("^(?:(?:por favor|porfa) )?(?:(?:quiero|necesito|puedes|podrias|me gustaria|ayudame a|me puedes) )?(?:abre(?:me)?|abrir(?:me)?|inicia|iniciar|entra(?:r)? (?:a|en)|lleva(?:me)? a|usar|usa|accede(?:r)? a|utilizar|ponme|me abres) (.+)$");
+    private static final Pattern OPEN=Pattern.compile("^(?:(?:por favor|porfa) )?(?:(?:quiero que|quiero|necesito que|necesito|puedes|podrias|me gustaria|ayudame a|me puedes) )?(?:abre(?:me)?|abrir(?:me)?|inicia|iniciar|entra(?:r)? (?:a|en)|lleva(?:me)? a|usar|usa|accede(?:r)? a|utilizar|ponme|me abres) (.+)$");
     private static final Pattern NOTE=Pattern.compile("(?iu)^(?:guarda(?:me)? (?:una )?nota|anota(?:me)?|apunta(?:me)?|toma nota(?: de)?|recuerda que)\\s*:?\\s+(.+)$");
     private static final String QUANTITY="(?:[0-9]{1,5}|un[o]?|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|quince|veinte|treinta)";
     private static final Pattern REMIND=Pattern.compile("(?iu)^(?:recu[eé]rdame|av[ií]same|programa(?: un)? recordatorio|pon(?:me)? (?:un )?recordatorio)\\s+(?:(?:en|dentro de)\\s+)?("+QUANTITY+")\\s+(segundos?|minutos?|horas?|d[ií]as?)\\s*[:,]?\\s+(.+)$");
@@ -32,6 +32,10 @@ final class Router {
     static Plan plan(String raw){
         String input=stripWake(raw).replaceFirst("(?iu)^[¿¡\\s]*y\\s+(?=la |el |mis |los |las |cu[aá]nt[oa]|qu[eé] )","");
         if(input.isEmpty()||input.length()>600)return null;
+        // A supported app search is one atomic action, not a free-form model request.
+        AppSearch.Query search=AppSearch.parse(input);
+        if(search!=null)return new Plan(List.of(new Plan.Step(Plan.Tool.SEARCH_YOUTUBE,search.text(),0)),false);
+        if(AppSearch.requested(input))return null;
         // Explicit sequences; a single invalid step prevents partial execution.
         String[] sequence=input.split("(?iu)\\s+(?:y luego|despu[eé]s|adem[aá]s)\\s+");
         if(sequence.length>1){
@@ -48,7 +52,7 @@ final class Router {
         String[] parts=input.split("(?iu)\\s+y\\s+");
         if(parts.length>=2&&parts.length<=4){
             List<Plan.Step> steps=new ArrayList<>();
-            for(String part:parts){Plan.Step step=single(part);if(step==null||step.mutation()||step.tool()==Plan.Tool.OPEN_APP)return null;steps.add(step);}
+            for(String part:parts){Plan.Step step=single(part);if(step==null||step.mutation()||step.tool()==Plan.Tool.OPEN_APP||step.tool()==Plan.Tool.SEARCH_YOUTUBE)return null;steps.add(step);}
             try{return new Plan(steps,false);}catch(IllegalArgumentException e){return null;}
         }
         return null;
@@ -84,6 +88,10 @@ final class Router {
         String app=m.group(1).replaceFirst("^(?:(?:la|el|a la|app|aplicacion|de|mi) )+","").strip();
         if(app.isEmpty()||app.length()>80||app.matches(".*\\b(?:y|luego|despues|antes|tambien|o)\\b.*"))return null;
         return new Plan.Step(Plan.Tool.OPEN_APP,app,0);
+    }
+    static boolean explicitAppAction(String input){
+        String normalized=normalize(stripWake(input));
+        return OPEN.matcher(normalized).matches()||AppSearch.requested(input);
     }
     private static Plan.Step step(Plan.Tool t){return new Plan.Step(t,"",0);}
     private static long quantity(String s){

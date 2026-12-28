@@ -55,13 +55,30 @@ try:
         if opened:break
         time.sleep(.7);opened=any("Atlas Prueba abierto" in t for t in texts(root("atlas")))
     results["dynamic_app"]=opened;launch()
+    page=send("vertiz abre Sierra Prueba")
+    for i in range(5):
+        if any("Sierra Prueba abierto" in t for t in texts(page)):break
+        time.sleep(.6);page=root("sierra")
+    results["asr_alias_second_app"]=any("Sierra Prueba abierto" in t for t in texts(page));launch()
+    page=send("abre Atlas Prueba")
+    for i in range(5):
+        if any("Atlas Prueba abierto" in t for t in texts(page)):break
+        time.sleep(.6);page=root("atlas-again")
+    results["app_switch_again"]=any("Atlas Prueba abierto" in t for t in texts(page));launch()
     results["app_inventory"]=any("Atlas Prueba" in t and "aplicaciones disponibles" in t for t in texts(send("que aplicaciones tengo")))
-    results["context_last_app"]=any("La última aplicación que abrí fue Atlas Prueba" in t for t in texts(send("que aplicacion abriste")))
+    results["context_last_app"]=any("La última aplicación que solicité abrir fue Atlas Prueba" in t for t in texts(send("que aplicacion abriste")))
     results["context_battery"]=any("Batería:" in t for t in texts(send("y la bateria")))
     modal=send("abre Atls Prueba");results["suggestion"]=click(modal,"Atlas Prueba")
     results["suggestion_launch"]=any("Atlas Prueba abierto" in t for t in texts(root("suggestion-open")));launch()
     modal=send("vuelve a abrirla");results["context_reopen"]=click(modal,"Abrir")
     results["context_reopen_launch"]=any("Atlas Prueba abierto" in t for t in texts(root("reopen-open")));launch()
+    # Test the exact failing search request, without a live YouTube account or network.
+    page=send("Abre YouTube y busca feid")
+    time.sleep(1)
+    launch();page=root("youtube-search-return")
+    items=texts(page)
+    results["search_no_model"]=any("Solicitud enviada a Android: buscar «feid» en YouTube" in t or "Android no encontró una aplicación que pueda abrir la búsqueda de YouTube." in t for t in items)
+    results["immediate_following_action"]=any("Batería:" in t for t in texts(send("dime la bateria")))
     # The initial voice session starts automatically. Create and list a real private directory.
     results["folder_create"]=any("Carpeta creada: Proyecto Azul" in t for t in texts(send("crea una carpeta con nombre Proyecto Azul")))
     results["folder_list"]=any("Proyecto Azul" in t and "Espacio privado" in t for t in texts(send("mis carpetas")))

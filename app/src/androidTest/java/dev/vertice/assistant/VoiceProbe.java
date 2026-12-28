@@ -43,6 +43,11 @@ public final class VoiceProbe extends Instrumentation {
             String ocr=DocumentStudy.readImage(image);image.recycle();
             b.putString("ocr_text",ocr);b.putBoolean("ocr_pass",Router.normalize(ocr).contains("vertice prueba"));
         }catch(Exception|LinkageError e){b.putString("local_tools_error",e.toString());}
+        try{
+            android.content.Intent request=AppDirectory.youtubeSearchIntent("Feid & música");
+            android.net.Uri uri=request.getData();
+            b.putBoolean("search_intent_pass",android.content.Intent.ACTION_VIEW.equals(request.getAction())&&"www.youtube.com".equals(uri.getHost())&&"/results".equals(uri.getPath())&&"Feid & música".equals(uri.getQueryParameter("search_query")));
+        }catch(Exception e){b.putBoolean("search_intent_pass",false);}
         finish(android.app.Activity.RESULT_OK,b);
     }
 }

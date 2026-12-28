@@ -45,3 +45,12 @@ Primera versión experimental. No incluye control universal de aplicaciones, vig
 - Pesos de voz se descargan durante compilación; los pesos de conversación no se incluyen en la APK.
 
 La revisión 0.1.1 tolera ruido inicial únicamente cuando se reconoce una frase explícita «oye VÉRTICE» o «hola VÉRTICE», no ante un nombre aislado precedido de ruido.
+
+
+### Corrección 0.6.1
+- La orden explícita de abrir una app se resuelve contra el catálogo del dispositivo; el modelo no puede decidir un destino diferente ni lanzar apps.
+- `Vertiz abre Facebook` se normaliza como una variante de dictado de VÉRTICE.
+- `Abre YouTube y busca feid`, `busca feid en YouTube` y `busca en YouTube feid` envían el término literalmente a la app oficial por enlace HTTPS, o al manejador web de Android si la app no puede resolverlo. No automatizan pulsaciones ni confirman que apareció un resultado.
+- Si Android no cambia de pantalla, el asistente muestra una opción de reintentar. La apertura desde la pantalla principal requiere la notificación de la sesión cuando Android restringe las aperturas en segundo plano.
+- Las órdenes directas continúan disponibles durante una consulta de IA. La espera de la respuesta se limita a 25 segundos; si el cálculo nativo tarda más, se descarta el resultado tardío (no implica que el cálculo nativo pueda cancelarse).
+- Las pruebas de regresión incluyen dos apps de prueba distintas, la frase reportada y el enlace de búsqueda codificado. Probar la app real de YouTube en un Android físico queda pendiente.

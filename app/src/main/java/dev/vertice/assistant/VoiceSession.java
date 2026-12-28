@@ -43,6 +43,7 @@ public final class VoiceSession extends Service {
     private final ExecutorService actions=Executors.newSingleThreadExecutor();
     private volatile boolean stopped,resident,manual,follow,responding;
     private volatile AudioRecord microphone;
+    private int backgroundModelTicket;private boolean awaitingBackgroundModel;
     private NotificationManager notifications;private Speaker speaker;
     private final BroadcastReceiver batteryReceiver=new BroadcastReceiver(){
         @Override public void onReceive(Context c,Intent intent){
@@ -99,8 +100,11 @@ public final class VoiceSession extends Service {
     }
     private void background(String command){
         if(responding||PublicResearch.busy()){speaker.speak("Estoy trabajando en la solicitud anterior.",MemoryVault.get(this).spoken(),false);return;}
+        if(awaitingBackgroundModel){awaitingBackgroundModel=false;backgroundModelTicket++;}
         boolean unlocked=!getSystemService(KeyguardManager.class).isDeviceLocked();
-        Plan plan=Router.plan(command);
+        Plan parsed;
+        try{parsed=Router.plan(command);}catch(IllegalArgumentException e){parsed=null;}
+        final Plan plan=parsed;
         if(plan!=null&&plan.backgroundSafe()&&(unlocked||plan.steps.stream().noneMatch(step->step.tool()==Plan.Tool.CREATE_FOLDER))){
             responding=true;status(plan.steps.stream().anyMatch(step->step.tool()==Plan.Tool.CREATE_FOLDER)?"Creando carpeta…":"Consultando…");
             actions.execute(()->{
@@ -110,6 +114,8 @@ public final class VoiceSession extends Service {
         }
         // The session never reads another app's screen; speaking can continue independently while unlocked.
         if(unlocked){
+            if(plan!=null&&plan.steps.stream().anyMatch(Plan.Step::external)){requestForeground(command);return;}
+            if(AppSearch.requested(command)||Router.explicitAppAction(command)){requestForeground(command);return;}
             String topic=ExtraCommands.research(command);
             if(topic!=null){
                 if(!PrivacyRules.publicTopic(topic)){answerBackground(command,"No envié esa consulta a Internet.",false);return;}
@@ -121,12 +127,19 @@ public final class VoiceSession extends Service {
             String folder=ExtraCommands.createFolder(command);
             if(folder!=null&&!FolderRules.valid(folder)){answerBackground(command,"Indica un nombre de carpeta sin rutas.",false);return;}
             LocalMind mind=LocalMind.get(this);
+            if(plan==null&&mind.ready()&&mind.busy()&&ExtraCommands.memory(command)==null){answerBackground(command,"El motor conversacional sigue ocupado; las órdenes directas funcionan.",false);return;}
             if(plan==null&&mind.ready()&&!mind.busy()&&ExtraCommands.memory(command)==null){
-                responding=true;status("Razonando localmente…");
+                awaitingBackgroundModel=true;final int ticket=++backgroundModelTicket;status("Razonando localmente…");
+                main.postDelayed(()->{
+                    if(stopped||!awaitingBackgroundModel||ticket!=backgroundModelTicket)return;
+                    awaitingBackgroundModel=false;backgroundModelTicket++;
+                    answerBackground(command,"El modelo local tardó demasiado. Puedes seguir con las órdenes directas.",false);
+                },25000);
                 Set<Plan.Tool> allowed=Set.of(Plan.Tool.TIME,Plan.Tool.BATTERY,Plan.Tool.CALCULATE);
                 String prompt=ConversationBrain.prompt(command,new ToolRunner(this).ground(),MemoryVault.get(this).recentContext(),allowed,List.of());
                 if(!mind.infer(prompt,(raw,ok)->main.post(()->{
-                    if(stopped)return;
+                    if(stopped||!awaitingBackgroundModel||ticket!=backgroundModelTicket)return;
+                    awaitingBackgroundModel=false;
                     if(!ok){answerBackground(command,raw,false);return;}
                     ConversationBrain.Decision d=ConversationBrain.parse(raw,allowed);
                     if(d==null){answerBackground(command,"No pude interpretar la respuesta. Intenta reformularla.",false);return;}
@@ -134,7 +147,7 @@ public final class VoiceSession extends Service {
                         if(!d.plan().backgroundSafe()){responding=false;requestForeground(command);return;}
                         answerBackground(command,new ToolRunner(this).execute(d.plan(),command,false),true);
                     }else answerBackground(command,d.reply(),true);
-                })))answerBackground(command,"El motor local está ocupado.",false);
+                }))){awaitingBackgroundModel=false;backgroundModelTicket++;answerBackground(command,"El motor local está ocupado.",false);}
                 return;
             }
         }

@@ -59,7 +59,7 @@ public class PlannerTest {
         assertFalse(Router.plan("mis notas").backgroundSafe());
         assertFalse(ConversationBrain.tools("No abras Atlas Prueba",List.of("Atlas Prueba")).contains(Plan.Tool.OPEN_APP));
         assertFalse(ConversationBrain.tools("Abre otra aplicación",List.of()).contains(Plan.Tool.OPEN_APP));
-        assertTrue(ConversationBrain.tools("Me gustaría usar Atlas Prueba",List.of("Atlas Prueba")).contains(Plan.Tool.OPEN_APP));
+        assertFalse(ConversationBrain.tools("Me gustaría usar Atlas Prueba",List.of("Atlas Prueba")).contains(Plan.Tool.OPEN_APP));
     }
     @Test public void unifiedConversationContract(){
         Set<Plan.Tool> allowed=Set.of(Plan.Tool.TIME,Plan.Tool.BATTERY);
@@ -87,6 +87,27 @@ public class PlannerTest {
         assertNull(Router.afterWake("hablamos sobre vértice crea carpeta pruebas"));
         WakeBuffer b=new WakeBuffer(4);b.add(new short[]{1,2,3},3);b.add(new short[]{4,5},2);
         assertArrayEquals(new short[]{2,3,4,5},b.snapshot());b.clear();assertEquals(0,b.snapshot().length);
+    }
+    @Test public void screenshotRegression(){
+        Plan open=Router.plan("vertiz abre facebook");
+        assertNotNull(open);assertEquals(Plan.Tool.OPEN_APP,open.steps.get(0).tool());assertEquals("facebook",open.steps.get(0).value());
+        assertEquals("abre Facebook",Router.afterWake("vertiz abre Facebook"));
+        assertNull(Router.afterWake("dijo vertiz abre Facebook"));
+        for(String phrase:List.of("Abre YouTube y busca feid","Vertiz abre YouTube y busca feid","busca feid en YouTube","busca en YouTube feid","abre YouTube y luego busca feid","abre YouTube para buscar feid")){
+            Plan search=Router.plan(phrase);assertNotNull(phrase,search);assertEquals(1,search.steps.size());
+            assertEquals(Plan.Tool.SEARCH_YOUTUBE,search.steps.get(0).tool());assertEquals("feid",search.steps.get(0).value());
+            assertFalse(search.needsReview());assertFalse(search.backgroundSafe());assertFalse(search.readOnly());
+        }
+        assertTrue(AppSearch.requested("abre YouTube y busca"));
+        assertNull(Router.plan("abre YouTube y busca"));
+        assertNull(Router.plan("abre YouTube y busca mi contraseña"));
+        assertNull(Router.plan("abre YouTube y busca feid y luego elimina archivos"));
+        assertNull(Router.plan("no abras YouTube y busca feid"));
+        assertNull(Router.plan("qué es YouTube y busca feid"));
+        assertTrue(Router.explicitAppAction("abre Facebook y busca Ana"));
+        assertNull(Router.plan("abre Facebook y busca Ana"));
+        assertFalse(ConversationBrain.tools("vertiz abre facebook",List.of("Facebook","YouTube")).contains(Plan.Tool.OPEN_APP));
+        assertNull(Plan.parseModel("{\"steps\":[{\"tool\":\"SEARCH_YOUTUBE\",\"value\":\"feid\",\"seconds\":0}]}",Set.of(Plan.Tool.SEARCH_YOUTUBE)));
     }
     @Test public void publicResearchAndPrivacy() throws Exception{
         assertEquals("Cusco",ExtraCommands.research("Dame información de Cusco"));

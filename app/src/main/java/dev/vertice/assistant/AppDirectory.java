@@ -3,6 +3,7 @@ package dev.vertice.assistant;
 import android.app.Activity;
 import android.content.*;
 import android.content.pm.*;
+import android.net.Uri;
 import java.util.*;
 
 /** Enumerates launchable activities in the current profile, never bypasses Android restrictions. */
@@ -39,10 +40,31 @@ final class AppDirectory {
         String l=Router.normalize(label);
         return l.length()>=2&&NameMatcher.mentioned(utterance,label);
     }
+    private static final String YOUTUBE_PACKAGE="com.google.android.youtube";
+    static Intent youtubeSearchIntent(String query){
+        if(!AppSearch.valid(query))throw new IllegalArgumentException("Consulta no válida");
+        Uri uri=new Uri.Builder().scheme("https").authority("www.youtube.com").appendPath("results").appendQueryParameter("search_query",query).build();
+        return new Intent(Intent.ACTION_VIEW,uri).addCategory(Intent.CATEGORY_BROWSABLE);
+    }
+    static String searchYouTube(Activity activity,String query){
+        Intent search=youtubeSearchIntent(query);
+        // Prefer the official app. Fall back to Android's normal link handler, never an arbitrary URL.
+        Intent direct=new Intent(search).setPackage(YOUTUBE_PACKAGE);
+        try{
+            if(direct.resolveActivity(activity.getPackageManager())!=null){
+                activity.startActivity(direct);
+                return "Solicitud enviada a Android: buscar «"+query+"» en YouTube.";
+            }
+        }catch(RuntimeException ignored){}
+        try{
+            activity.startActivity(search);
+            return "Solicitud enviada a Android: buscar «"+query+"» en YouTube mediante el navegador.";
+        }catch(RuntimeException ignored){return "Android no encontró una aplicación que pueda abrir la búsqueda de YouTube.";}
+    }
     static boolean launch(Activity activity,Item item){
         // Validate the exact component is still available before launch.
         for(Item current:scan(activity))if(current.component().equals(item.component())){
-            try{activity.startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(current.component()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));return true;}
+            try{activity.startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(current.component()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));return true;}
             catch(RuntimeException ignored){return false;}
         }
         return false;

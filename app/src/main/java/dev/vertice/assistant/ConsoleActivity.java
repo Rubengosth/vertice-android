@@ -20,6 +20,8 @@ public final class ConsoleActivity extends Activity {
     private LinearLayout transcript;private ScrollView chat;private EditText input;
     private TextView modelStatus,voiceStatus,batteryStatus,statusLine;private Button mic,hands,send;
     private Halo halo;private boolean visible,waiting,fromVoice,lowWarned,offeredModel,autoAttempted,firstResume=true;private String operation="";private String pendingVoiceMode;
+    private boolean awaitingModel;private int modelTicket,launchTicket;
+    private boolean leftForLaunch;private Button launchHint;
     private final Handler main=new Handler(Looper.getMainLooper());
     private final java.util.concurrent.ExecutorService localActions=java.util.concurrent.Executors.newSingleThreadExecutor();
     private final VoiceSession.Listener listener=new VoiceSession.Listener(){
@@ -99,7 +101,9 @@ public final class ConsoleActivity extends Activity {
         String q=Router.stripWake(raw);
         if(q.isBlank())return;
         if(q.length()>600){announce("Divide la instrucción en partes de hasta 600 caracteres.");return;}
-        if(waiting||mind.busy()||PublicResearch.busy()){bubble("Estoy procesando otra solicitud. Espera un momento.",false);return;}
+        if(waiting){bubble("Estoy completando una operación breve. Intenta de nuevo en unos segundos.",false);fromVoice=false;return;}
+        if(awaitingModel){awaitingModel=false;modelTicket++;bubble("Consulta anterior descartada. Atiendo la nueva instrucción.",false);}
+        if(launchHint!=null){transcript.removeView(launchHint);launchHint=null;}launchTicket++;
         bubble(q,true);String normalized=Router.normalize(q);
         if(normalized.matches("(?:hola|buenos dias|buenas tardes|buenas noches)")){reply(q,"VÉRTICE operativo. ¿En qué puedo ayudarte?",true);return;}
         if(normalized.matches("(?:estado|estado del sistema|diagnostico|resumen)")){reply(q,tools.ground()+" Motor: "+mind.state()+".",true);return;}
@@ -108,7 +112,7 @@ public final class ConsoleActivity extends Activity {
             String last=memory.lastReply();reply(q,last.isBlank()?"Todavía no tengo una respuesta anterior guardada.":last,true);return;
         }
         if(ConversationBrain.lastAppQuestion(q)){
-            String app=memory.lastApp();reply(q,app.isBlank()?"No tengo una aplicación anterior registrada.":"La última aplicación que abrí fue "+app+".",true);return;
+            String app=memory.lastApp();reply(q,app.isBlank()?"No tengo una aplicación anterior registrada.":"La última aplicación que solicité abrir fue "+app+".",true);return;
         }
         if(ConversationBrain.reopen(q)){
             String app=memory.lastApp();
@@ -118,13 +122,16 @@ public final class ConsoleActivity extends Activity {
         }
         String memoryQuery=ExtraCommands.memory(q);
         if(memoryQuery!=null){reply(q,knowledge.search(memoryQuery),false);return;}
-        String topic=ExtraCommands.research(q);
-        if(topic!=null){research(q,topic);return;}
         String folder=ExtraCommands.createFolder(q);
         if(folder!=null&&!FolderRules.valid(folder)){reply(q,"Usa un nombre de carpeta simple, sin rutas ni caracteres especiales.",false);return;}
         Plan plan;
         try{plan=Router.plan(q);}catch(IllegalArgumentException e){plan=null;}
         if(plan!=null){reviewOrRun(q,plan);return;}
+        if(AppSearch.requested(q)){reply(q,"No pude interpretar una búsqueda pública válida en YouTube. Indica únicamente el tema que deseas buscar.",false);return;}
+        if(Router.explicitAppAction(q)){reply(q,"No pude identificar una acción disponible. Indica el nombre de una aplicación; por ejemplo «abre Calendario» o «busca fotosíntesis en YouTube».",false);return;}
+        String topic=ExtraCommands.research(q);
+        if(topic!=null){research(q,topic);return;}
+        if(mind.busy()){reply(q,"El motor conversacional aún está ocupado. Las órdenes directas de aplicaciones, carpetas y batería siguen disponibles.",false);return;}
         if(!mind.ready()){
             fromVoice=false;reply(q,"El modo básico no interpretó esa petición. Con el motor conversacional local puedo razonar sobre instrucciones más naturales.",true);
             if(!offeredModel){offeredModel=true;offerModel();}
@@ -134,17 +141,23 @@ public final class ConsoleActivity extends Activity {
         for(AppDirectory.Item a:AppDirectory.scan(this))if(AppDirectory.userNamed(q,a.label())&&!names.contains(a.label()))names.add(a.label());
         Set<Plan.Tool> allowed=ConversationBrain.tools(q,names);
         String prompt=ConversationBrain.prompt(q,tools.ground(),memory.relevantContext(q)+knowledge.context(q),allowed,names);
-        waiting=true;send.setEnabled(false);refresh();
+        awaitingModel=true;final int ticket=++modelTicket;final boolean spokenRequest=fromVoice;
+        bubble("Analizando la consulta localmente… Puedes seguir dando órdenes directas.",false);refresh();
+        main.postDelayed(()->{
+            if(isDestroyed()||isFinishing()||ticket!=modelTicket||!awaitingModel)return;
+            awaitingModel=false;modelTicket++;fromVoice=spokenRequest;
+            reply(q,"El modelo local tardó demasiado. No se ejecutó ninguna acción. Puedes seguir utilizando las órdenes directas.",false);
+        },25000);
         if(!mind.infer(prompt,(answer,ok)->runOnUiThread(()->{
-            if(isDestroyed()||isFinishing())return;
-            waiting=false;send.setEnabled(true);
+            if(isDestroyed()||isFinishing()||ticket!=modelTicket||!awaitingModel)return;
+            awaitingModel=false;fromVoice=spokenRequest;
             if(!ok){reply(q,answer,false);return;}
             ConversationBrain.Decision decision=ConversationBrain.parse(answer,allowed);
             if(decision==null){reply(q,"No logré interpretar una respuesta verificable. Reformula la petición; no he ejecutado cambios.",true);return;}
             if(decision.plan()==null){reply(q,decision.reply(),true);return;}
             if(!visible){reply(q,"El plan está preparado. Vuelve a solicitarlo con VÉRTICE abierto para revisarlo.",false);return;}
             reviewOrRun(q,decision.plan());
-        })))reply(q,"El motor está ocupado.",false);
+        }))){awaitingModel=false;modelTicket++;reply(q,"El motor está ocupado.",false);}
     }
     private void research(String q,String topic){
         if(!PrivacyRules.publicTopic(topic)){reply(q,"No envié esa consulta. Este buscador está limitado a temas públicos de referencia.",false);return;}
@@ -224,11 +237,36 @@ public final class ConsoleActivity extends Activity {
     }
     private void run(String q,Plan plan,boolean approved){
         boolean folders=plan.steps.stream().anyMatch(s->s.tool()==Plan.Tool.CREATE_FOLDER||s.tool()==Plan.Tool.LIST_FOLDERS||s.tool()==Plan.Tool.REMOVE_FOLDER);
-        if(folders&&plan.steps.stream().noneMatch(s->s.tool()==Plan.Tool.OPEN_APP)){
+        if(folders&&plan.steps.stream().noneMatch(Plan.Step::external)){
             waiting=true;operation="GESTIONANDO";send.setEnabled(false);refresh();
             localActions.execute(()->{String result=tools.execute(plan,q,approved);runOnUiThread(()->reply(q,result,true));});return;
         }
-        String result=tools.execute(plan,q,approved);reply(q,result,true);
+        Plan.Step external=plan.steps.stream().filter(Plan.Step::external).findFirst().orElse(null);
+        if(external!=null){
+            if(!visible){reply(q,"Abre VÉRTICE para completar esa acción.",false);return;}
+            leftForLaunch=false;
+        }
+        String result=tools.execute(plan,q,approved);
+        if(external!=null){
+            // Stop the open mic follow-up after external actions. A fresh wake word is required.
+            fromVoice=false;
+            if(result.contains("Solicitud enviada a Android:")){
+                if(external.tool()==Plan.Tool.OPEN_APP){
+                    List<AppDirectory.Item> candidates=AppDirectory.match(external.value(),AppDirectory.scan(this));
+                    if(candidates.size()==1)memory.lastApp(candidates.get(0).label());
+                }
+                else memory.lastApp("YouTube");
+                int attempt=++launchTicket;
+                main.postDelayed(()->{
+                    if(isDestroyed()||!visible||leftForLaunch||attempt!=launchTicket)return;
+                    bubble("Android no cambió de aplicación. Toca Reintentar para solicitar la apertura de nuevo.",false);
+                    Button retry=button("Reintentar apertura",true);launchHint=retry;
+                    transcript.addView(retry);retry.setOnClickListener(v->{transcript.removeView(retry);launchHint=null;launchTicket++;run(q,new Plan(List.of(external),false),false);});
+                    chat.post(()->chat.fullScroll(View.FOCUS_DOWN));
+                },2200);
+            }
+        }
+        reply(q,result,true);
         if(plan.steps.stream().anyMatch(s->s.tool()==Plan.Tool.REMIND)&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},REQUEST_ALERTS);
     }
@@ -299,11 +337,11 @@ public final class ConsoleActivity extends Activity {
     private void refreshVoice(){if(mic==null)return;mic.setText(VoiceSession.running()&&!VoiceSession.handsFree()?"Detener":"Hablar");hands.setText(VoiceSession.handsFree()?"Detener manos libres":"Manos libres");halo.active=VoiceSession.running();halo.invalidate();}
     private void refresh(){
         if(modelStatus==null)return;modelStatus.setText(mind.state());int v=tools.battery();batteryStatus.setText(v>=0&&v<=100?"Batería "+v+" %":"Batería —");
-        statusLine.setText(waiting?(operation.isEmpty()?"RAZONANDO":operation):VoiceSession.running()?"VOZ ACTIVA":"LISTO");refreshVoice();
+        statusLine.setText(waiting?(operation.isEmpty()?"RAZONANDO":operation):awaitingModel?"RAZONANDO":VoiceSession.running()?"VOZ ACTIVA":"LISTO");refreshVoice();
         if(v>20)lowWarned=false;
         if(memory.alerts()&&v>=0&&v<=15&&!lowWarned&&visible&&!waiting&&!VoiceSession.running()&&!mind.busy()){lowWarned=true;bubble("Aviso: queda "+v+" % de batería.",false);}
     }
-    private void receive(Intent intent){String q=VoiceSession.consume(intent==null?null:intent.getStringExtra(VoiceSession.TOKEN));if(q!=null){fromVoice=true;submit(q);}}
+    private void receive(Intent intent){String q=VoiceSession.consume(intent==null?null:intent.getStringExtra(VoiceSession.TOKEN));if(q!=null)main.post(()->{if(visible&&!isFinishing()){fromVoice=true;submit(q);}else bubble("Abre VÉRTICE y repite la instrucción.",false);});}
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);receive(intent);}
     @Override protected void onResume(){super.onResume();visible=true;VoiceSession.attach(listener);refresh();main.post(pulse);
         for(VoiceSession.BackgroundReply result:VoiceSession.takeReplies()){
@@ -312,8 +350,8 @@ public final class ConsoleActivity extends Activity {
         }
         firstResume=false;
         if(!autoAttempted&&memory.voiceWanted()&&!VoiceSession.running()){autoAttempted=true;main.postDelayed(()->{if(visible&&!VoiceSession.running()&&memory.voiceWanted())startVoice(VoiceSession.HANDS_FREE);},350);}}
-    @Override protected void onPause(){visible=false;VoiceSession.detach(listener);main.removeCallbacks(pulse);super.onPause();}
-    @Override protected void onDestroy(){localActions.shutdown();super.onDestroy();}
+    @Override protected void onPause(){leftForLaunch=true;visible=false;VoiceSession.detach(listener);main.removeCallbacks(pulse);super.onPause();}
+    @Override protected void onDestroy(){main.removeCallbacksAndMessages(null);localActions.shutdown();super.onDestroy();}
     private final class Halo extends View{
         private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);boolean active;
         Halo(Context c){super(c);setContentDescription("Estado del motor de voz");}

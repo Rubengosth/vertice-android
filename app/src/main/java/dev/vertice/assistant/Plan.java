@@ -5,9 +5,10 @@ import java.util.*;
 
 /** The model may propose these typed operations. It is never an execution engine. */
 final class Plan {
-    enum Tool { TIME, BATTERY, CALCULATE, LIST_NOTES, LIST_REMINDERS, LIST_APPS, CREATE_FOLDER, LIST_FOLDERS, REMOVE_FOLDER, OPEN_APP, WRITE_NOTE, REMIND }
+    enum Tool { TIME, BATTERY, CALCULATE, LIST_NOTES, LIST_REMINDERS, LIST_APPS, CREATE_FOLDER, LIST_FOLDERS, REMOVE_FOLDER, OPEN_APP, SEARCH_YOUTUBE, WRITE_NOTE, REMIND }
     record Step(Tool tool, String value, long seconds) {
         Step { if (value == null) value = ""; }
+        boolean external() { return tool == Tool.OPEN_APP || tool == Tool.SEARCH_YOUTUBE; }
         boolean mutation() { return tool == Tool.WRITE_NOTE || tool == Tool.REMIND || tool == Tool.CREATE_FOLDER || tool == Tool.REMOVE_FOLDER; }
     }
     final List<Step> steps;
@@ -17,8 +18,8 @@ final class Plan {
         int apps=0;
         for(int i=0;i<steps.size();i++){
             Step step=steps.get(i);
-            if(!valid(step))throw new IllegalArgumentException("Paso inválido");
-            if(step.tool()==Tool.OPEN_APP&&(++apps>1||i!=steps.size()-1))throw new IllegalArgumentException("Abre una aplicación como último paso");
+            if(!valid(step)||(modelProposed&&step.tool()==Tool.SEARCH_YOUTUBE))throw new IllegalArgumentException("Paso inválido");
+            if(step.external()&&(++apps>1||i!=steps.size()-1))throw new IllegalArgumentException("Abre una aplicación como último paso");
         }
         this.steps=List.copyOf(steps);this.modelProposed=modelProposed;
     }
@@ -26,7 +27,7 @@ final class Plan {
         for(Step s:steps)if((s.mutation()&&(s.tool()!=Tool.CREATE_FOLDER||modelProposed))||(modelProposed&&s.tool()==Tool.OPEN_APP))return true;
         return false;
     }
-    boolean readOnly(){return steps.stream().allMatch(s->s.tool()!=Tool.OPEN_APP&&!s.mutation());}
+    boolean readOnly(){return steps.stream().allMatch(s->!s.external()&&!s.mutation());}
     boolean backgroundSafe(){return steps.stream().allMatch(s->s.tool()==Tool.TIME||s.tool()==Tool.BATTERY||s.tool()==Tool.CALCULATE||(!modelProposed&&s.tool()==Tool.CREATE_FOLDER));}
     static boolean valid(Step s){
         if(s.value().length()>400||s.value().matches("(?s).*[\\p{Cntrl}&&[^\\n\\t]].*"))return false;
@@ -34,6 +35,7 @@ final class Plan {
             case TIME:case BATTERY:case LIST_NOTES:case LIST_REMINDERS:case LIST_APPS:case LIST_FOLDERS:return s.value().isEmpty()&&s.seconds()==0;
             case CALCULATE:return !s.value().isBlank()&&s.seconds()==0&&Arithmetic.compute(s.value())!=null;
             case OPEN_APP:return !s.value().isBlank()&&s.seconds()==0&&s.value().length()<=80&&!s.value().matches("(?s).*[<>;\\n\\r].*");
+            case SEARCH_YOUTUBE:return s.seconds()==0&&AppSearch.valid(s.value());
             case CREATE_FOLDER:case REMOVE_FOLDER:return FolderRules.valid(s.value())&&s.seconds()==0;
             case WRITE_NOTE:return !s.value().isBlank()&&s.seconds()==0;
             case REMIND:return !s.value().isBlank()&&s.seconds()>=1&&s.seconds()<=2592000;
@@ -77,6 +79,7 @@ final class Plan {
                 case LIST_FOLDERS:lines.add("Consultar carpetas");break;
                 case REMOVE_FOLDER:lines.add("Eliminar carpeta privada vacía: "+s.value());break;
                 case OPEN_APP:lines.add("Abrir: "+s.value());break;
+                case SEARCH_YOUTUBE:lines.add("Buscar en YouTube: "+s.value());break;
                 case WRITE_NOTE:lines.add("Guardar nota: "+s.value());break;
                 case REMIND:lines.add("Recordar en "+s.seconds()+" segundos: "+s.value());break;
             }
