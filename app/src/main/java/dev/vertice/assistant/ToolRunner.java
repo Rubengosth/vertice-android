@@ -21,7 +21,7 @@ final class ToolRunner {
     Result executeDetailed(Plan plan,String user,boolean approved){
         if(plan.online())return message("Esta tarea necesita el agente híbrido.");
         if(plan.needsReview()&&!approved)return message("La operación necesita revisión.");
-        if(!(context instanceof Activity)&&(!plan.backgroundSafe()||(plan.steps.stream().anyMatch(s->s.tool()==Plan.Tool.CREATE_FOLDER)&&context.getSystemService(android.app.KeyguardManager.class).isDeviceLocked())))return message("Abre VÉRTICE para realizar esta operación.");
+        if(!(context instanceof Activity)&&(!plan.backgroundSafe()||(plan.steps.stream().anyMatch(s->(s.tool()==Plan.Tool.CREATE_FOLDER||s.tool()==Plan.Tool.VOLUME))&&context.getSystemService(android.app.KeyguardManager.class).isDeviceLocked())))return message("Abre VÉRTICE para realizar esta operación.");
         Map<Plan.Step,AppDirectory.Item> resolved=new HashMap<>();
         for(Plan.Step s:plan.steps)if(s.tool()==Plan.Tool.OPEN_APP){
             List<AppDirectory.Item> matches=AppDirectory.match(s.value(),AppDirectory.scan(context));
@@ -34,6 +34,22 @@ final class ToolRunner {
         for(Plan.Step s:plan.steps){
             try{
                 switch(s.tool()){
+                    case VOLUME:
+                        android.media.AudioManager audio=context.getSystemService(android.media.AudioManager.class);
+                        if(audio==null||audio.isVolumeFixed())return message("El volumen multimedia no puede ajustarse en este dispositivo.");
+                        int max=audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC),target=Math.round(max*Integer.parseInt(s.value())/100f);
+                        if(max<=0)return message("No pude consultar el volumen multimedia.");
+                        audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC,target,0);
+                        int actual=audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC);
+                        result.add("Volumen multimedia: "+Math.round(actual*100f/max)+" %."+(actual!=target?" Android limitó el ajuste.":""));if(actual!=target)return message(String.join("\n",result));break;
+                    case TIMER:case ALARM:
+                        android.content.Intent clock;
+                        if(s.tool()==Plan.Tool.TIMER)clock=new android.content.Intent(android.provider.AlarmClock.ACTION_SET_TIMER).putExtra(android.provider.AlarmClock.EXTRA_LENGTH,(int)s.seconds());
+                        else clock=new android.content.Intent(android.provider.AlarmClock.ACTION_SET_ALARM).putExtra(android.provider.AlarmClock.EXTRA_HOUR,Integer.parseInt(s.value().substring(0,2))).putExtra(android.provider.AlarmClock.EXTRA_MINUTES,Integer.parseInt(s.value().substring(3)));
+                        clock.putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI,false);
+                        try{((Activity)context).startActivity(clock);requested=true;appName="Reloj";result.add(s.tool()==Plan.Tool.TIMER?"Temporizador preparado. Confirma en Reloj.":"Alarma preparada para "+s.value()+". Confirma en Reloj.");}
+                        catch(RuntimeException e){result.add("No encontré una aplicación de reloj compatible.");}
+                        break;
                     case TIME:result.add("Ahora son las "+date(System.currentTimeMillis())+".");break;
                     case BATTERY:int v=battery();result.add(v>=0&&v<=100?"Batería: "+v+" %.":"No puedo consultar la batería.");break;
                     case CALCULATE:String number=Arithmetic.compute(s.value());result.add(number==null?"No pude calcularlo.":"Resultado: "+number+".");break;

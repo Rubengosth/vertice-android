@@ -75,6 +75,20 @@ public final class VoiceProbe extends Instrumentation {
             memory.clearTurns();
             b.putBoolean("agent_pass",rejected&&failed&&saved&&memory.lastPublicTopic().isEmpty());
         }catch(Exception e){b.putString("agent_error",e.toString());b.putBoolean("agent_pass",false);}
+        try{
+            RoutineStore r=new RoutineStore(getTargetContext());
+            RoutineStore.Draft d=RoutineStore.parse("crea rutina modo prueba: dime la batería y luego calcula 2+2");
+            boolean saved=d!=null&&r.save(d)&&r.get("modo prueba")!=null;
+            String actual=saved?new ToolRunner(getTargetContext()).execute(r.get("modo prueba").plan(),"modo prueba",false):"";
+            boolean erased=r.remove("modo prueba")&&r.get("modo prueba")==null;
+            android.media.AudioManager audio=getTargetContext().getSystemService(android.media.AudioManager.class);
+            int previous=audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC);
+            boolean volume;
+            try{String result=new ToolRunner(getTargetContext()).execute(Router.plan("volumen 30"),"volumen 30",false);
+                volume=result.contains("Volumen multimedia:")&&audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)==Math.round(audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)*.3f);
+            }finally{audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC,previous,0);}
+            b.putBoolean("fusion_pass",saved&&actual.contains("Batería:")&&actual.contains("Resultado: 4")&&erased&&volume);
+        }catch(Exception e){b.putString("fusion_error",e.toString());b.putBoolean("fusion_pass",false);}
         finish(android.app.Activity.RESULT_OK,b);
     }
 }

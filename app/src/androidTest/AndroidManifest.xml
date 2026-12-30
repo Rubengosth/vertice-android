@@ -9,4 +9,5 @@
     </application>
     <instrumentation android:name="dev.vertice.assistant.ResearchProbe" android:targetPackage="dev.vertice.assistant"/>
     <instrumentation android:name="dev.vertice.assistant.ModelProbe" android:targetPackage="dev.vertice.assistant"/>
+    <instrumentation android:name="dev.vertice.assistant.PcProbe" android:targetPackage="dev.vertice.assistant"/>
 </manifest>

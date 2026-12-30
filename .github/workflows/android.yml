@@ -19,6 +19,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Windows companion TLS and reasoning transport tests
+        run: |
+          python3 -m pip install -r windows-core/requirements.txt
+          cd windows-core && python3 -m unittest -v test_companion
       - name: Android SDK
         run: sdkmanager 'platforms;android-35'
       - name: Verified Spanish offline voice model
@@ -107,8 +111,23 @@ jobs:
           grep -q 'search_intent_pass=true' test-results/voice.txt
           grep -q 'learning_pass=true' test-results/voice.txt
           grep -q 'agent_pass=true' test-results/voice.txt
+          grep -q 'fusion_pass=true' test-results/voice.txt
       - name: UI tools, dynamic application and microphone
         run: python3 scripts/smoke.py
+      - name: Android to PC encrypted conversation and invalid pin rejection
+        run: |
+          python3 -m pip install -r windows-core/requirements.txt
+          adb shell svc wifi enable
+          adb shell svc data enable
+          sleep 4
+          python3 windows-core/emulator_probe.py /tmp/vertice-probe-code &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true; rm -f /tmp/vertice-probe-code' EXIT
+          for i in {1..25}; do test -s /tmp/vertice-probe-code && break; sleep 1; done
+          code=$(cat /tmp/vertice-probe-code)
+          set -o pipefail
+          adb shell "am instrument -w -e code '$code' dev.vertice.assistant.test/dev.vertice.assistant.PcProbe" | tee test-results/pc.txt
+          grep -q 'pc_link_pass=true' test-results/pc.txt
       - name: Live public reference query
         if: always()
         continue-on-error: true

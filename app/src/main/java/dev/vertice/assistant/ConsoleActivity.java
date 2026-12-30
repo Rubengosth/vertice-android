@@ -16,7 +16,7 @@ import java.util.*;
 public final class ConsoleActivity extends Activity {
     private static final int BG=0xff0a111d,CARD=0xff132333,LINE=0xff264353,WHITE=0xffedf7f6,MUTED=0xff9bb6c3,ACCENT=0xff7ceacf,WARM=0xffffce91;
     private static final int REQUEST_MIC=71,REQUEST_ALERTS=72,IMPORT=73,WORKSPACE=74,STUDY=75;
-    private MemoryVault memory;private LocalMind mind;private ToolRunner tools;private Speaker speaker;private FolderWorkspace workspace;private KnowledgeVault knowledge;
+    private RoutineStore routines;private MemoryVault memory;private LocalMind mind;private ToolRunner tools;private Speaker speaker;private FolderWorkspace workspace;private KnowledgeVault knowledge;
     private LinearLayout transcript;private ScrollView chat;private EditText input;
     private TextView modelStatus,voiceStatus,batteryStatus,statusLine;private Button mic,hands,send;
     private Halo halo;private boolean visible,waiting,fromVoice,lowWarned,offeredModel,autoAttempted,firstResume=true;private String operation="";private String pendingVoiceMode;
@@ -45,7 +45,7 @@ public final class ConsoleActivity extends Activity {
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(44),1);p.leftMargin=dp(margin);row.addView(child,p);
     }
     @Override protected void onCreate(Bundle state){
-        super.onCreate(state);memory=MemoryVault.get(this);mind=LocalMind.get(this);tools=new ToolRunner(this);speaker=Speaker.get(this);workspace=new FolderWorkspace(this);knowledge=KnowledgeVault.get(this);
+        super.onCreate(state);routines=new RoutineStore(this);memory=MemoryVault.get(this);mind=LocalMind.get(this);tools=new ToolRunner(this);speaker=Speaker.get(this);workspace=new FolderWorkspace(this);knowledge=KnowledgeVault.get(this);
         ReminderReceiver.channel(this);VoiceSession.channel(this);
         LinearLayout root=column();root.setPadding(dp(17),dp(12),dp(17),dp(12));root.setBackgroundColor(BG);setContentView(root);
         LinearLayout header=row();
@@ -106,6 +106,22 @@ public final class ConsoleActivity extends Activity {
         if(launchHint!=null){transcript.removeView(launchHint);launchHint=null;}launchTicket++;
         bubble(q,true);String normalized=Router.normalize(q);
         if(fromVoice&&ConversationLearning.wakeOnly(raw)){reply(q,"Te escucho. ¿Qué necesitas?",false);return;}
+        RoutineStore.Draft taught=RoutineStore.parse(q);
+        if(taught!=null){
+            fromVoice=false;
+            new AlertDialog.Builder(this).setTitle("Enseñar rutina: "+taught.name()).setMessage(taught.plan().description()).setNegativeButton("Cancelar",(d,w)->reply(q,"No guardé la rutina.",false))
+                .setPositiveButton("Guardar",(d,w)->reply(q,routines.save(taught)?"Rutina aprendida. Di «"+taught.name()+"» para utilizarla.":"No pude guardar la rutina.",false)).show();return;
+        }
+        if(RoutineStore.requested(q)){reply(q,"Puedes enseñar una rutina con acciones locales. Ejemplo: crea rutina modo estudio: volumen 30 y luego dime la batería.",false);return;}
+        RoutineStore.Draft known=routines.get(q);
+        if(known!=null){reviewOrRun(q,known.plan());return;}
+        if(normalized.matches("(?:mis rutinas|lista de rutinas|que rutinas tengo)")){routineMenu();fromVoice=false;return;}
+        if(normalized.matches("(?:vincular pc|vincula mi pc|conectar pc)")){pcMenu();fromVoice=false;return;}
+        if(normalized.matches("(?:estado de mi pc|estado de la pc|historial de la pc|historial de mi pc)")||normalized.matches("^(?:pregunta a mi pc|pregunta a la pc|consulta en mi pc) .+")){
+            pcRequest(q);return;
+        }
+        CityBrief.Query city=CityBrief.parse(q);
+        if(city!=null){cityRequest(q,city);return;}
         if(ConversationLearning.recall(q)){reply(q,memory.learnedSummary(),false);return;}
         ConversationLearning.Fact fact=ConversationLearning.learn(q);
         if(fact!=null){
@@ -184,6 +200,52 @@ public final class ConsoleActivity extends Activity {
             if(decision.plan().online()&&!HybridPlanner.authorized(decision.plan(),q)){reply(q,"¿Qué tema público quieres consultar?",false);return;}
             reviewOrRun(q,decision.plan());
         }))){awaitingModel=false;modelTicket++;reply(q,"El motor está ocupado.",false);}
+    }
+    private void cityRequest(String q,CityBrief.Query city){
+        waiting=true;operation="CONSULTANDO";send.setEnabled(false);refresh();bubble("Consultando el clima de "+city.city()+"…",false);
+        localActions.execute(()->{CityBrief.Result r=CityBrief.fetch(city);String answer=r.text();
+            if(city.brief())answer="Hoy: "+ToolRunner.date(System.currentTimeMillis())+". "+tools.ground()+"\n"+answer;
+            final String ready=answer;runOnUiThread(()->reply(q,ready,r.ok()));});
+    }
+    private void routineMenu(){
+        List<RoutineStore.Draft> list=routines.all();
+        if(list.isEmpty()){announce("Todavía no hay rutinas. Di «crea rutina modo estudio: volumen 30 y luego dime la batería».");return;}
+        new AlertDialog.Builder(this).setTitle("Rutinas enseñadas").setItems(list.stream().map(RoutineStore.Draft::name).toArray(String[]::new),(d,w)->{
+            RoutineStore.Draft item=list.get(w);new AlertDialog.Builder(this).setTitle(item.name()).setMessage(item.plan().description()).setNegativeButton("Cerrar",null)
+                .setNeutralButton("Eliminar",(x,y)->announce(routines.remove(item.name())?"Rutina eliminada.":"No pude eliminarla."))
+                .setPositiveButton("Ejecutar",(x,y)->reviewOrRun(item.name(),item.plan())).show();
+        }).setNegativeButton("Cerrar",null).show();
+    }
+    private void pcMenu(){
+        if(waiting)return;
+        PcLink linked=PcLink.active();
+        if(linked!=null){new AlertDialog.Builder(this).setTitle("PC vinculada").setMessage("Red privada · "+linked.ip+"\nSolo comparte consultas enviadas explícitamente. El historial de la PC es de esta sesión.").setPositiveButton("Cerrar",null)
+            .setNegativeButton("Desvincular",(d,w)->{PcLink.disconnect();announce("PC desvinculada. Continúo localmente.");}).show();return;}
+        EditText code=new EditText(this);code.setSingleLine(true);code.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        code.setHint("Código VERTICE8 de tu PC");
+        new AlertDialog.Builder(this).setTitle("Vincular PC").setMessage("Abre VINCULAR_PC.bat en tu computadora y copia aquí su código privado. No se envía tu historial del teléfono.")
+            .setView(code).setNegativeButton("Cancelar",null).setPositiveButton("Vincular",(d,w)->{
+                String raw=code.getText().toString();code.setText("");waiting=true;operation="VINCULANDO";send.setEnabled(false);refresh();
+                localActions.execute(()->{String answer;try{PcLink candidate=PcLink.parse(raw);JSONObject status=candidate.request("/link/status",new JSONObject().put("hello",true));if(!status.optBoolean("ok"))throw new java.io.IOException();
+                    PcLink.connect(candidate);answer="PC vinculada: "+status.optString("model","motor local")+". Puedes decir «pregunta a mi PC: explícame la fotosíntesis».";}
+                    catch(Exception e){answer="No pude verificar la PC. Comprueba el código, que ambos estén en la misma red y que la consola siga abierta.";}
+                    final String result=answer;runOnUiThread(()->reply("",result,false));});
+            }).show();
+    }
+    private void pcRequest(String q){
+        PcLink link=PcLink.active();if(link==null){reply(q,"La PC no está vinculada. Puedes vincularla desde Ajustes o seguir usando la IA del teléfono.",false);return;}
+        String n=Router.normalize(q),path=n.startsWith("estado")?"/link/status":n.startsWith("historial")?"/link/history":"/link/chat";
+        String question=q.replaceFirst("(?iu)^(?:pregunta a mi pc|pregunta a la pc|consulta en mi pc)\\s*:?\\s*","");
+        if(path.equals("/link/chat")&&(PrivacyRules.sensitive(question)||question.isBlank())){reply(q,"No envié datos sensibles a la PC.",false);return;}
+        waiting=true;operation="PC";send.setEnabled(false);refresh();bubble("Consultando tu PC…",false);
+        localActions.execute(()->{String answer;boolean ok=false;
+            try{JSONObject body=path.equals("/link/chat")?new JSONObject().put("message",question):new JSONObject().put("hello",true);
+                JSONObject r=link.request(path,body);ok=r.optBoolean("ok");
+                if(path.equals("/link/status"))answer="PC conectada. Modelo: "+r.optString("model")+".";
+                else if(path.equals("/link/history")){org.json.JSONArray turns=r.optJSONArray("turns");StringBuilder summary=new StringBuilder();if(turns!=null)for(int i=Math.max(0,turns.length()-6);i<turns.length();i++){JSONObject turn=turns.optJSONObject(i);if(turn!=null)summary.append(turn.optString("role").equals("user")?"Tú: ":"VÉRTICE: ").append(ConversationLearning.bound(turn.optString("content"),400)).append("\n");}answer=summary.length()==0?"No hay conversaciones en la PC.":summary.toString();}
+                else answer=r.optString("reply","La PC no devolvió una respuesta.");
+            }catch(Exception ex){answer="No pude conectar con tu PC. VÉRTICE sigue operativo localmente.";}
+            final String result=answer;final boolean success=ok;runOnUiThread(()->reply(q,result,success&&path.equals("/link/chat")));});
     }
     private void hybridRun(String q,Plan plan,boolean approved){
         waiting=true;operation="CONSULTANDO";send.setEnabled(false);refresh();
@@ -388,11 +450,11 @@ public final class ConsoleActivity extends Activity {
         String[] labels={"Respuesta hablada (si hay voz española local)","Recordar conversaciones y preferencias en este dispositivo","Avisos de batería baja"};
         boolean[] enabled={memory.spoken(),memory.remember(),memory.alerts()};
         new AlertDialog.Builder(this).setTitle("Ajustes locales").setMultiChoiceItems(labels,enabled,(d,w,on)->{if(w==0){memory.spoken(on);if(!on)speaker.stop();}else if(w==1)memory.remember(on);else memory.alerts(on);})
-            .setPositiveButton("Listo",null).show();
+            .setNeutralButton("Vincular PC",(d,w)->pcMenu()).setNegativeButton("Rutinas",(d,w)->routineMenu()).setPositiveButton("Listo",null).show();
     }
     private void refreshVoice(){if(mic==null)return;mic.setText(VoiceSession.running()&&!VoiceSession.handsFree()?"Detener":"Hablar");hands.setText(VoiceSession.handsFree()?"Detener manos libres":"Manos libres");halo.active=VoiceSession.running();halo.invalidate();}
     private void refresh(){
-        if(modelStatus==null)return;modelStatus.setText(mind.state());int v=tools.battery();batteryStatus.setText(v>=0&&v<=100?"Batería "+v+" %":"Batería —");
+        if(modelStatus==null)return;modelStatus.setText(mind.state()+(PcLink.active()!=null?" · PC":""));int v=tools.battery();batteryStatus.setText(v>=0&&v<=100?"Batería "+v+" %":"Batería —");
         statusLine.setText(waiting?(operation.isEmpty()?"RAZONANDO":operation):awaitingModel?"RAZONANDO":VoiceSession.running()?"VOZ ACTIVA":"LISTO");refreshVoice();
         if(v>20)lowWarned=false;
         if(memory.alerts()&&v>=0&&v<=15&&!lowWarned&&visible&&!waiting&&!VoiceSession.running()&&!mind.busy()){lowWarned=true;bubble("Aviso: queda "+v+" % de batería.",false);}

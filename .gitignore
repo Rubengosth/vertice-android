@@ -6,3 +6,6 @@ local.properties
 app/src/main/assets/voice-es.zip
 app/src/androidTest/assets/
 *.part
+
+**/__pycache__/
+windows-core/.venv/

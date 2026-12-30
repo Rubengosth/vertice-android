@@ -105,6 +105,26 @@ public final class VoiceSession extends Service {
         if(directPress!=null){directPress.cancel();directPress=null;notifications.cancel(PENDING);}
         if(unlocked){
             MemoryVault memory=MemoryVault.get(this);
+            RoutineStore store=new RoutineStore(this);
+            if(RoutineStore.parse(command)!=null||RoutineStore.requested(command)){requestForeground(command);return;}
+            RoutineStore.Draft routine=store.get(command);
+            if(routine!=null){
+                if(!routine.plan().backgroundSafe()){requestForeground(command);return;}
+                responding=true;actions.execute(()->{
+                    String result=new ToolRunner(this).execute(routine.plan(),command,false);
+                    main.post(()->answerBackground(command,result,true));
+                });return;
+            }
+            String n=Router.normalize(command);
+            if(n.matches("(?:mis rutinas|lista de rutinas|que rutinas tengo|vincular pc|estado de mi pc|estado de la pc|historial de la pc|historial de mi pc)")||n.matches("^(?:pregunta a mi pc|pregunta a la pc|consulta en mi pc) .+")){requestForeground(command);return;}
+            CityBrief.Query city=CityBrief.parse(command);
+            if(city!=null){
+                responding=true;status("Consultando el clima…");actions.execute(()->{
+                    CityBrief.Result result=CityBrief.fetch(city);
+                    String answer=city.brief()?new ToolRunner(this).ground()+"\n"+result.text():result.text();
+                    main.post(()->answerBackground(command,answer,result.ok()));
+                });return;
+            }
             HybridPlanner.Decision hybrid=HybridPlanner.decide(command,memory.lastPublicTopic());
             if(hybrid!=null){
                 if(hybrid.plan()==null){answerBackground(command,hybrid.clarification(),false);return;}
@@ -120,8 +140,8 @@ public final class VoiceSession extends Service {
         Plan parsed;
         try{parsed=Router.plan(command);}catch(IllegalArgumentException e){parsed=null;}
         final Plan plan=parsed;
-        if(plan!=null&&plan.backgroundSafe()&&(unlocked||plan.steps.stream().noneMatch(step->step.tool()==Plan.Tool.CREATE_FOLDER))){
-            responding=true;status(plan.steps.stream().anyMatch(step->step.tool()==Plan.Tool.CREATE_FOLDER)?"Creando carpeta…":"Consultando…");
+        if(plan!=null&&plan.backgroundSafe()&&(unlocked||plan.steps.stream().noneMatch(step->step.tool()==Plan.Tool.CREATE_FOLDER||step.tool()==Plan.Tool.VOLUME))){
+            responding=true;status(plan.steps.stream().anyMatch(step->step.tool()==Plan.Tool.CREATE_FOLDER||step.tool()==Plan.Tool.VOLUME)?"Creando carpeta…":"Consultando…");
             actions.execute(()->{
                 String result=new ToolRunner(this).execute(plan,command,false);
                 main.post(()->answerBackground(command,result,true));

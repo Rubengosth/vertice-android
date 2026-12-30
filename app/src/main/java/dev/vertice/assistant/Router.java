@@ -60,6 +60,7 @@ final class Router {
     private static Plan.Step single(String input){
         String s=normalize(input);
         if(s.isEmpty()||s.matches("^(?:no|nunca|ni|si|como|explica|que significa)\\b.*"))return null;
+        Plan.Step device=DeviceCommands.parse(input);if(device!=null)return device;
         String folder=ExtraCommands.createFolder(input);
         if(folder!=null)return FolderRules.valid(folder)?new Plan.Step(Plan.Tool.CREATE_FOLDER,folder,0):null;
         folder=ExtraCommands.removeFolder(input);

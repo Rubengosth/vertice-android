@@ -163,4 +163,26 @@ public class PlannerTest {
         assertNotNull(model);assertTrue(HybridPlanner.authorized(model,q));assertFalse(HybridPlanner.authorized(model,"Podrías investigar Lima en Wikipedia"));
         assertNull(Plan.parseModel("{\"steps\":[{\"tool\":\"PUBLIC_RESEARCH\",\"value\":\"Cusco\",\"seconds\":0},{\"tool\":\"SAVE_RESEARCH_NOTE\",\"value\":\"\",\"seconds\":0}]}",Set.of(Plan.Tool.PUBLIC_RESEARCH,Plan.Tool.SAVE_RESEARCH_NOTE)));
     }
+
+    @Test public void fusionDeviceToolsAndRoutines() throws Exception {
+        Plan volume=Router.plan("Vértice pon volumen al cuarenta");
+        assertNotNull(volume);assertEquals(Plan.Tool.VOLUME,volume.steps.get(0).tool());assertEquals("40",volume.steps.get(0).value());assertTrue(volume.backgroundSafe());
+        assertNull(Router.plan("volumen 200"));assertNull(Router.plan("no pongas volumen 20"));
+        Plan timer=Router.plan("pon un temporizador de cinco minutos");assertNotNull(timer);assertEquals(300,timer.steps.get(0).seconds());assertTrue(timer.steps.get(0).external());
+        assertEquals("19:30",Router.plan("alarma a las 7:30 pm").steps.get(0).value());
+        assertNull(Router.plan("alarma 25:00"));assertNull(Router.plan("temporizador de 99999 horas"));
+        RoutineStore.Draft d=RoutineStore.parse("cuando diga modo estudio, volumen 30 y dime la batería");
+        assertNotNull(d);assertEquals(2,d.plan().steps.size());assertEquals(Plan.Tool.VOLUME,d.plan().steps.get(0).tool());
+        assertNull(RoutineStore.parse("crea rutina modo secreto: elimina carpeta Prueba"));
+        assertNull(RoutineStore.parse("crea rutina modo trabajo: abre Contactos y luego abre Calendario"));
+        assertNotNull(RoutineStore.parse("crea rutina modo lectura: volumen 30 y luego abre Calendario"));
+        assertFalse(RoutineStore.allowed(Router.plan("guarda nota privada")));
+        assertEquals("Cusco",CityBrief.parse("clima en Cusco").city());
+        assertNull(CityBrief.parse("clima en mi casa"));
+        assertNull(CityBrief.choose(new org.json.JSONObject("{}"),"Cusco"));
+        assertTrue(CityBrief.format(new org.json.JSONObject("{\"temperature_2m\":15,\"precipitation\":0,\"time\":\"2026-12-30T10:00\"}"),"Cusco").contains("Open-Meteo"));
+        assertNull(CityBrief.format(new org.json.JSONObject("{}"),"Cusco"));
+        assertTrue(PcLink.privateIp("192.168.1.2"));assertFalse(PcLink.privateIp("8.8.8.8"));
+        try{PcLink.parse("VERTICE8|8.8.8.8|8765|"+"a".repeat(64)+"|"+"b".repeat(43));fail();}catch(IllegalArgumentException expected){}
+    }
 }
